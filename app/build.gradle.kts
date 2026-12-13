@@ -27,10 +27,12 @@ android {
             versionCode = 1
             versionName = "0.0.0"
             resValue("bool", "release_updates_enabled", "false")
+            resValue("bool", "preview_ui", "true")
         }
         create("published") {
             dimension = "distribution"
             resValue("bool", "release_updates_enabled", "true")
+            resValue("bool", "preview_ui", "false")
         }
     }
 

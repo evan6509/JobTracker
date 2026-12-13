@@ -8,6 +8,7 @@ import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -36,6 +37,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.sp
+import com.evanchubbuck.jobtracker.ui.theme.previewUi
 import java.util.Locale
 
 internal val UiInk: Color @Composable get() = MaterialTheme.colorScheme.onSurface
@@ -43,7 +45,7 @@ internal val UiCanvas: Color @Composable get() = MaterialTheme.colorScheme.backg
 private val muted: Color @Composable get() = MaterialTheme.colorScheme.onSurfaceVariant
 private val green: Color @Composable get() = MaterialTheme.colorScheme.primary
 private val amber: Color @Composable get() = Color(0xFFD5A84D)
-private fun Job.displayState(): String = if (state == Job.PLANNED) "PLANNING" else state.uppercase(Locale.US)
+internal fun Job.displayState(): String = if (state == Job.PLANNED) "PLANNING" else state.uppercase(Locale.US)
 
 @Composable
 private fun PageTitle(title: String, subtitle: String) {
@@ -58,15 +60,26 @@ internal fun HomeScreen(jobs: List<Job>, draftCount: Int, modifier: Modifier, on
     onReorder: (Int, Int) -> Unit, onDeleteJob: (String) -> Unit,
     onDeleteJobImmediately: (String) -> Unit, instantDeleteOnLongSwipe: Boolean) {
     val visible = jobs.filter { it.state != Job.COMPLETED }.sortedBy { it.priority }
-    Column(modifier.padding(20.dp)) {
-        Text("Your jobs", color = UiInk, style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
-        Spacer(Modifier.height(16.dp))
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Button(onClick = onNew, modifier = Modifier.weight(1f)) { Text("New job") }
-            OutlinedButton(onClick = onDrafts, modifier = Modifier.weight(1f)) { Text("Drafts ($draftCount)") }
+    val preview = previewUi
+    val inset = if (preview) 0.dp else 20.dp
+    Column(modifier.padding(inset)) {
+        if (!preview) {
+            Text("Your jobs", color = UiInk, style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(16.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Button(onClick = onNew, modifier = Modifier.weight(1f)) { Text("New job") }
+                OutlinedButton(onClick = onDrafts, modifier = Modifier.weight(1f)) { Text("Drafts ($draftCount)") }
+            }
+            Spacer(Modifier.height(20.dp))
+            if (visible.isNotEmpty()) {
+                Text("${visible.size} ${if (visible.size == 1) "job" else "jobs"} in progress",
+                    color = UiInk, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                Text(if (visible.size > 1) "Hold to reorder · Swipe right to top · left to delete"
+                    else "Swipe left on a job to delete", color = muted, style = MaterialTheme.typography.bodySmall)
+                Spacer(Modifier.height(14.dp))
+            }
         }
-        Spacer(Modifier.height(20.dp))
-        if (visible.isEmpty()) {
+        if (!preview && visible.isEmpty()) {
             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text("No jobs in progress", color = UiInk, style = MaterialTheme.typography.titleLarge,
@@ -76,27 +89,26 @@ internal fun HomeScreen(jobs: List<Job>, draftCount: Int, modifier: Modifier, on
                 }
             }
         } else {
-            Text("${visible.size} ${if (visible.size == 1) "job" else "jobs"} in progress",
-                color = UiInk, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-            Text(if (visible.size > 1) "Hold to reorder · Swipe right to top · left to delete"
-                else "Swipe left on a job to delete", color = muted, style = MaterialTheme.typography.bodySmall)
-            Spacer(Modifier.height(14.dp))
-            LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                items(visible, key = { it.id }) { job ->
-                    val index = visible.indexOfFirst { it.id == job.id }
+            LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp),
+                contentPadding = if (preview) PaddingValues(start = 20.dp, end = 20.dp, bottom = 16.dp)
+                    else PaddingValues(0.dp)) {
+                if (preview) item { JobBoardHeading(visible, onNew) }
+                itemsIndexed(visible, key = { _, job -> job.id }) { index, job ->
                     var drag by remember(job.id) { mutableFloatStateOf(0f) }
                     val currentIndex by rememberUpdatedState(index)
                     val currentLast by rememberUpdatedState(visible.lastIndex)
                     val reorder by rememberUpdatedState(onReorder)
                     val border = if (job.state == Job.ACTIVE) green
+                        else if (preview) planningColor()
                         else if (UiCanvas.luminance() > 0.5f) Color(0xFF805800) else amber
                     val shape = RoundedCornerShape(16.dp)
                     SwipeDeleteContainer("Delete job", instantDeleteOnLongSwipe,
                         onDelete = { onDeleteJob(job.id) },
                         onDeleteImmediately = { onDeleteJobImmediately(job.id) },
                         onMoveToTop = if (index > 0) ({ reorder(currentIndex, 0) }) else null) {
-                        Card(Modifier.fillMaxWidth().border(1.dp, border.copy(alpha = 0.7f), shape)
-                            .graphicsLayer { translationY = drag }
+                        Card(Modifier.fillMaxWidth().graphicsLayer { translationY = drag }
+                            .border(1.dp, border.copy(alpha = if (preview) 0.38f else 0.7f), shape)
+                            .clip(shape)
                             .pointerInput(job.id) {
                                 detectDragGesturesAfterLongPress(onDragEnd = { drag = 0f }, onDragCancel = { drag = 0f }) { change, amount ->
                                     change.consume()
@@ -107,71 +119,90 @@ internal fun HomeScreen(jobs: List<Job>, draftCount: Int, modifier: Modifier, on
                                 }
                             }.clickable { onOpen(job.id) },
                             shape = shape, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-                            Column(Modifier.padding(18.dp)) {
-                                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                    Surface(shape = RoundedCornerShape(50), color = border.copy(alpha = 0.14f)) {
-                                        Text(job.displayState(), color = border, fontWeight = FontWeight.Bold,
-                                            style = MaterialTheme.typography.labelSmall,
-                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp))
-                                    }
-                                    Spacer(Modifier.weight(1f))
-                                    Icon(painterResource(R.drawable.ic_drag_handle), contentDescription = null,
-                                        tint = muted, modifier = Modifier.size(22.dp))
-                                }
-                                Spacer(Modifier.height(12.dp))
-                                Text(job.label, color = UiInk, fontWeight = FontWeight.Bold,
-                                    style = MaterialTheme.typography.titleLarge, maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis)
-                                if (job.address.isNotBlank()) {
-                                    Spacer(Modifier.height(12.dp))
-                                    Row(horizontalArrangement = Arrangement.spacedBy(9.dp),
-                                        verticalAlignment = Alignment.CenterVertically) {
-                                        Icon(painterResource(R.drawable.ic_place), contentDescription = null,
-                                            tint = muted, modifier = Modifier.size(18.dp))
-                                        Text(job.address, color = muted, style = MaterialTheme.typography.bodyMedium,
-                                            maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                    }
-                                }
-                                if (job.startDate.isNotBlank()) {
-                                    Spacer(Modifier.height(8.dp))
-                                    Row(horizontalArrangement = Arrangement.spacedBy(9.dp),
-                                        verticalAlignment = Alignment.CenterVertically) {
-                                        Icon(painterResource(R.drawable.ic_calendar), contentDescription = null,
-                                            tint = muted, modifier = Modifier.size(18.dp))
-                                        Text(scheduleSummary(job, LocalJobTimeFormat.current), color = muted, style = MaterialTheme.typography.bodyMedium,
-                                            maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                    }
-                                }
-                                if (job.address.isBlank() && job.startDate.isBlank()) {
-                                    Spacer(Modifier.height(8.dp))
-                                    Text("Add a site or date to get started", color = muted,
-                                        style = MaterialTheme.typography.bodyMedium)
-                                }
-                                HorizontalDivider(Modifier.padding(top = 14.dp, bottom = 8.dp),
-                                    color = muted.copy(alpha = 0.28f))
-                                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                    Text("View details  ›", color = green, style = MaterialTheme.typography.labelLarge,
-                                        fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                                    if (job.address.isNotBlank()) {
-                                        OutlinedButton(onClick = { onNavigate(job.address) },
-                                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp)) {
-                                            Icon(painterResource(R.drawable.ic_navigation), contentDescription = null,
-                                                modifier = Modifier.size(18.dp))
-                                            Spacer(Modifier.width(6.dp))
-                                            Text("Navigate")
-                                        }
-                                    }
-                                }
-                            }
+                            JobCardContent(job, border, onNavigate)
                         }
                     }
                 }
+                if (preview && visible.isNotEmpty()) item {
+                    Text(if (visible.size > 1) "Hold to reorder · Swipe right to top · left to delete"
+                        else "Swipe left on a job to delete", color = muted, style = MaterialTheme.typography.bodySmall,
+                        textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp))
+                }
             }
         }
-        Spacer(Modifier.height(12.dp))
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            OutlinedButton(onClick = onScan, modifier = Modifier.weight(1f)) { Text("Scan job QR") }
-            OutlinedButton(onClick = onSync, modifier = Modifier.weight(1f)) { Text("Sync phones") }
+        if (preview) {
+            JobBoardActions(draftCount, onDrafts, onScan, onSync)
+        } else {
+            Spacer(Modifier.height(12.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedButton(onClick = onScan, modifier = Modifier.weight(1f)) { Text("Scan job QR") }
+                OutlinedButton(onClick = onSync, modifier = Modifier.weight(1f)) { Text("Sync phones") }
+            }
+        }
+    }
+}
+
+@Composable
+private fun JobCardContent(job: Job, border: Color, onNavigate: (String) -> Unit) {
+    Column(Modifier.padding(18.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            if (previewUi) JobStatus(job) else Surface(shape = RoundedCornerShape(50), color = border.copy(alpha = 0.14f)) {
+                Text(job.displayState(), color = border, fontWeight = FontWeight.Bold,
+                    style = MaterialTheme.typography.labelSmall,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp))
+            }
+            Spacer(Modifier.weight(1f))
+            Icon(painterResource(R.drawable.ic_drag_handle), contentDescription = null,
+                tint = muted, modifier = Modifier.size(22.dp))
+        }
+        Spacer(Modifier.height(if (previewUi) 8.dp else 12.dp))
+        Text(job.label, color = UiInk, fontWeight = FontWeight.Bold,
+            style = MaterialTheme.typography.titleLarge, maxLines = 2,
+            overflow = TextOverflow.Ellipsis)
+        if (job.address.isNotBlank()) {
+            Spacer(Modifier.height(12.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(9.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Icon(painterResource(R.drawable.ic_place), contentDescription = null,
+                    tint = muted, modifier = Modifier.size(18.dp))
+                Text(job.address, color = muted, style = MaterialTheme.typography.bodyMedium,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
+        }
+        if (job.startDate.isNotBlank()) {
+            Spacer(Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(9.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Icon(painterResource(R.drawable.ic_calendar), contentDescription = null,
+                    tint = muted, modifier = Modifier.size(18.dp))
+                Text(if (previewUi) boardSchedule(job) else scheduleSummary(job, LocalJobTimeFormat.current),
+                    color = muted, style = MaterialTheme.typography.bodyMedium,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
+        }
+        if (job.address.isBlank() && job.startDate.isBlank()) {
+            Spacer(Modifier.height(8.dp))
+            Text("Add a site or date to get started", color = muted,
+                style = MaterialTheme.typography.bodyMedium)
+        }
+        if (previewUi) {
+            JobCardActions(job, onNavigate)
+        } else {
+            HorizontalDivider(Modifier.padding(top = 14.dp, bottom = 8.dp),
+                color = muted.copy(alpha = 0.28f))
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("View details  ›", color = green, style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                if (job.address.isNotBlank()) {
+                    OutlinedButton(onClick = { onNavigate(job.address) },
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp)) {
+                        Icon(painterResource(R.drawable.ic_navigation), contentDescription = null,
+                            modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Navigate")
+                    }
+                }
+            }
         }
     }
 }
@@ -399,8 +430,14 @@ internal fun DetailScreen(job: Job, modifier: Modifier, onEdit: (Int) -> Unit,
     onActivate: () -> Unit, onPlan: () -> Unit, onComplete: () -> Unit) {
     var shareSheetOpen by remember { mutableStateOf(false) }
     Column(modifier.verticalScroll(rememberScrollState()).padding(20.dp)) {
-        Text(job.displayState(), color = if (job.state == Job.ACTIVE) green else muted, fontWeight = FontWeight.Bold)
-        PageTitle(job.label, if (job.state == Job.COMPLETED) "Saved in history" else "Everything you need on-site")
+        if (previewUi) {
+            JobStatus(job)
+            Spacer(Modifier.height(8.dp))
+            PageTitle(job.label, "")
+        } else {
+            Text(job.displayState(), color = if (job.state == Job.ACTIVE) green else muted, fontWeight = FontWeight.Bold)
+            PageTitle(job.label, if (job.state == Job.COMPLETED) "Saved in history" else "Everything you need on-site")
+        }
         when (job.state) {
             Job.ACTIVE, Job.PLANNED -> Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (job.state == Job.ACTIVE) {
@@ -414,7 +451,15 @@ internal fun DetailScreen(job: Job, modifier: Modifier, onEdit: (Int) -> Unit,
                 Text("Restore to Planning")
             }
         }
-        OutlinedButton(onClick = { shareSheetOpen = true }, modifier = Modifier.fillMaxWidth()) { Text("Share job") }
+        if (previewUi) {
+            FilledTonalButton(onClick = { shareSheetOpen = true }, modifier = Modifier.fillMaxWidth()) {
+                Icon(painterResource(R.drawable.ic_share_job), null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("Share job")
+            }
+        } else {
+            OutlinedButton(onClick = { shareSheetOpen = true }, modifier = Modifier.fillMaxWidth()) { Text("Share job") }
+        }
         Spacer(Modifier.height(20.dp))
         DetailSection("Clients", 0, onEdit) {
             job.clients.forEach { person ->
@@ -427,7 +472,7 @@ internal fun DetailScreen(job: Job, modifier: Modifier, onEdit: (Int) -> Unit,
             Text(job.address.ifBlank { "No address yet" }, color = UiInk)
         }
         DetailSection("Schedule", 2, onEdit) {
-            Text(scheduleSummary(job, LocalJobTimeFormat.current), color = UiInk)
+            Text(if (previewUi) boardSchedule(job) else scheduleSummary(job, LocalJobTimeFormat.current), color = UiInk)
             Spacer(Modifier.height(8.dp))
             Text("Calendar events you already saved are not changed by edits.", color = muted, style = MaterialTheme.typography.bodySmall)
         }
@@ -503,7 +548,13 @@ private fun DetailSection(title: String, step: Int, onEdit: (Int) -> Unit,
         Column(Modifier.padding(start = 16.dp, top = 0.dp, end = 16.dp, bottom = bottomPadding)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text(title, color = UiInk, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                TextButton(onClick = { onEdit(step) }) { Text("Edit") }
+                TextButton(onClick = { onEdit(step) }) {
+                    if (previewUi) {
+                        Icon(painterResource(R.drawable.ic_edit), null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                    }
+                    Text("Edit")
+                }
             }
             HorizontalDivider()
             Spacer(Modifier.height(10.dp))
