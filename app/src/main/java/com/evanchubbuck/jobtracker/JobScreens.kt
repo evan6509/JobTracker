@@ -40,13 +40,13 @@ import java.util.Locale
 
 internal val UiInk: Color @Composable get() = MaterialTheme.colorScheme.onSurface
 internal val UiCanvas: Color @Composable get() = MaterialTheme.colorScheme.background
-private val muted: Color @Composable get() = MaterialTheme.colorScheme.onSurfaceVariant
-private val green: Color @Composable get() = MaterialTheme.colorScheme.primary
+internal val muted: Color @Composable get() = MaterialTheme.colorScheme.onSurfaceVariant
+internal val green: Color @Composable get() = MaterialTheme.colorScheme.primary
 private val amber: Color @Composable get() = Color(0xFFD5A84D)
 private fun Job.displayState(): String = if (state == Job.PLANNED) "PLANNING" else state.uppercase(Locale.US)
 
 @Composable
-private fun PageTitle(title: String, subtitle: String) {
+internal fun PageTitle(title: String, subtitle: String) {
     Text(title, color = UiInk, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
     if (subtitle.isNotBlank()) Text(subtitle, color = muted)
     Spacer(Modifier.height(20.dp))
@@ -211,7 +211,8 @@ internal fun SettingsScreen(darkMode: Boolean, onDarkMode: (Boolean) -> Unit,
     qrSharing: Boolean, onQrSharing: (Boolean) -> Unit, pdfSharing: Boolean, onPdfSharing: (Boolean) -> Unit,
     instantDeleteOnLongSwipe: Boolean, onInstantDeleteOnLongSwipe: (Boolean) -> Unit,
     version: String, modifier: Modifier, onRecycleBin: () -> Unit,
-    companyName: String, onCompanyName: (String) -> Unit) {
+    companyName: String, onCompanyName: (String) -> Unit,
+    serverUrl: String, onServerUrl: (String) -> Unit, uploadKey: String, onUploadKey: (String) -> Unit) {
     Column(modifier.verticalScroll(rememberScrollState()).padding(20.dp)) {
         PageTitle("Settings", "")
         Text("Company", color = muted, style = MaterialTheme.typography.titleSmall)
@@ -220,6 +221,20 @@ internal fun SettingsScreen(darkMode: Boolean, onDarkMode: (Boolean) -> Unit,
             OutlinedTextField(value = companyName, onValueChange = onCompanyName,
                 label = { Text("Company name") }, singleLine = true,
                 supportingText = { Text("Shown on exported PDFs. Saved automatically.") },
+                modifier = Modifier.fillMaxWidth().padding(16.dp))
+        }
+        Spacer(Modifier.height(20.dp))
+        Text("Client updates", color = muted, style = MaterialTheme.typography.titleSmall)
+        Spacer(Modifier.height(8.dp))
+        OutlinedCard(Modifier.fillMaxWidth()) {
+            OutlinedTextField(value = serverUrl, onValueChange = onServerUrl,
+                label = { Text("Server address") }, singleLine = true, placeholder = { Text("https://updates.example.com") },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 16.dp))
+            OutlinedTextField(value = uploadKey, onValueChange = onUploadKey,
+                label = { Text("Upload key") }, singleLine = true,
+                visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                supportingText = { Text("Daily updates are sent here for your clients' job links. Saved automatically.") },
                 modifier = Modifier.fillMaxWidth().padding(16.dp))
         }
         Spacer(Modifier.height(20.dp))
@@ -396,7 +411,8 @@ internal fun HistoryScreen(jobs: List<Job>, modifier: Modifier, onOpen: (String)
 internal fun DetailScreen(job: Job, modifier: Modifier, onEdit: (Int) -> Unit,
     onCall: (String) -> Unit, onPhoto: (String) -> Unit, onShare: () -> Unit, onPdf: () -> Unit,
     qrSharing: Boolean, pdfSharing: Boolean,
-    onActivate: () -> Unit, onPlan: () -> Unit, onComplete: () -> Unit) {
+    onActivate: () -> Unit, onPlan: () -> Unit, onComplete: () -> Unit,
+    onClientLink: () -> Unit, progress: @Composable () -> Unit) {
     var shareSheetOpen by remember { mutableStateOf(false) }
     Column(modifier.verticalScroll(rememberScrollState()).padding(20.dp)) {
         Text(job.displayState(), color = if (job.state == Job.ACTIVE) green else muted, fontWeight = FontWeight.Bold)
@@ -416,6 +432,7 @@ internal fun DetailScreen(job: Job, modifier: Modifier, onEdit: (Int) -> Unit,
         }
         OutlinedButton(onClick = { shareSheetOpen = true }, modifier = Modifier.fillMaxWidth()) { Text("Share job") }
         Spacer(Modifier.height(20.dp))
+        progress()
         DetailSection("Clients", 0, onEdit) {
             job.clients.forEach { person ->
                 Text(person.name, fontWeight = FontWeight.SemiBold, color = UiInk)
@@ -473,6 +490,13 @@ internal fun DetailScreen(job: Job, modifier: Modifier, onEdit: (Int) -> Unit,
                 Text("Share job", color = UiInk, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
                 Text("Choose how to share this job.", color = muted)
                 Spacer(Modifier.height(20.dp))
+                OutlinedCard(Modifier.fillMaxWidth().clickable { shareSheetOpen = false; onClientLink() }) {
+                    Column(Modifier.padding(18.dp)) {
+                        Text("Client link", color = UiInk, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                        Text("Send a permanent link. Your client sees the latest daily update and the job history, no login needed.", color = muted)
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
                 if (qrSharing) {
                     OutlinedCard(Modifier.fillMaxWidth().clickable { shareSheetOpen = false; onShare() }) {
                         Column(Modifier.padding(18.dp)) {

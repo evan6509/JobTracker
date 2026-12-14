@@ -89,6 +89,19 @@ class MainActivity : ComponentActivity() {
         var qrSharing by remember { mutableStateOf(settings.getBoolean("share_qr", true)) }
         var pdfSharing by remember { mutableStateOf(settings.getBoolean("share_pdf", true)) }
         var instantDeleteOnLongSwipe by remember { mutableStateOf(settings.getBoolean("instant_draft_delete", false)) }
+        val progress = remember { ProgressStore(this) }
+        var serverUrl by remember { mutableStateOf(settings.getString("progress_server_url", "").orEmpty()) }
+        var uploadKey by remember { mutableStateOf(settings.getString("progress_upload_key", "").orEmpty()) }
+        var progressRevision by remember { mutableIntStateOf(0) }
+        var uploadingJobId by remember { mutableStateOf("") }
+        var progressDate by rememberSaveable { mutableStateOf("") }
+        var progressNotes by rememberSaveable { mutableStateOf("") }
+        var progressPercent by rememberSaveable { mutableIntStateOf(0) }
+        // Newline-joined so the unsaved photo list survives rotation.
+        var progressPhotosRaw by rememberSaveable { mutableStateOf("") }
+        fun currentProgressPhotos() = progressPhotosRaw.lines().filter { it.isNotBlank() }
+        val progressPhotos = currentProgressPhotos()
+        fun setProgressPhotos(paths: List<String>) { progressPhotosRaw = paths.joinToString("\n") }
         val sync = remember { WifiDirectSync(this, store) }
         val releaseUpdatesEnabled = remember { resources.getBoolean(R.bool.release_updates_enabled) }
         val installedVersion = remember {
@@ -277,6 +290,71 @@ class MainActivity : ComponentActivity() {
             val removed = store.deleteRecycled(ids)
             recycled = store.recycled()
             deleteUnusedPhotos(removed.flatMap { it.job.photos })
+            val remaining = (store.jobs() + store.drafts() + recycled.map { it.job }).map { it.id }.toSet()
+            removed.map { it.job.id }.filter { it !in remaining }.forEach(progress::delete)
+        }
+        fun uploadPending(job: Job) {
+            if (uploadingJobId.isNotBlank()) return
+            val pending = progress.logs(job.id).filter { !it.uploaded }.sortedBy { it.date }
+            if (pending.isEmpty()) return
+            uploadingJobId = job.id
+            scope.launch {
+                try {
+                    for (log in pending) {
+                        uploadProgressLog(serverUrl, uploadKey, progress.token(job.id), job.label, log)
+                        progress.markUploaded(job.id, log)
+                        progressRevision++
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: ProgressUploadException) {
+                    message = "${e.message} The update is saved on this phone."
+                } catch (_: Exception) {
+                    message = "Couldn't reach the server. The update is saved on this phone; tap Retry upload when you're online."
+                } finally {
+                    uploadingJobId = ""
+                    progressRevision++
+                }
+            }
+        }
+        fun openProgress(job: Job) {
+            val logs = progress.logs(job.id)
+            progressDate = todayDate()
+            val today = logs.firstOrNull { it.date == progressDate }
+            progressNotes = today?.notes.orEmpty()
+            progressPercent = today?.percent ?: logs.firstOrNull()?.percent ?: 0
+            setProgressPhotos(today?.photos.orEmpty())
+            screen = "progress"
+        }
+        fun savedProgressPhotos() = progress.logs(selectedId).flatMap { it.photos }.toSet()
+        fun discardProgressDraft() {
+            val kept = savedProgressPhotos()
+            currentProgressPhotos().filter { it !in kept }.forEach { File(it).delete() }
+            setProgressPhotos(emptyList())
+        }
+        fun postProgress(job: Job) {
+            try {
+                progress.save(job.id, ProgressLog(progressDate, progressNotes.trim(), progressPercent, currentProgressPhotos()))
+                    .forEach { File(it).delete() }
+            } catch (_: Exception) {
+                message = "Couldn't save the update. Try again."
+                return
+            }
+            setProgressPhotos(emptyList())
+            progressRevision++
+            screen = "detail"
+            uploadPending(job)
+        }
+        fun shareClientLink(job: Job) {
+            if (!serverUrl.trim().startsWith("https://")) {
+                message = "Add your https:// server address and upload key in Settings first."
+                return
+            }
+            val link = clientLink(serverUrl, progress.token(job.id))
+            launch(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain")
+                .putExtra(Intent.EXTRA_SUBJECT, "${job.label}: progress updates")
+                .putExtra(Intent.EXTRA_TEXT, "Follow daily progress on ${job.label} here: $link"), "Send client link"),
+                "No app is available to send the link.")
         }
         fun changeEditor(before: Job, value: Job): Job? {
             val changed = value.copy(updatedAt = System.currentTimeMillis())
@@ -340,6 +418,7 @@ class MainActivity : ComponentActivity() {
             when (screen) {
                 "editor" -> closeEditor()
                 "share", "client_pdf" -> screen = "detail"
+                "progress" -> { discardProgressDraft(); screen = "detail" }
                 "recycle_bin" -> screen = "settings"
                 "pdf" -> { screen = pdfReturnScreen; pdfPath = ""; pdfSubject = "" }
                 else -> screen = "home"
@@ -418,6 +497,24 @@ class MainActivity : ComponentActivity() {
                     if (count != uris.size) message = "Some photos could not be added."
                 }
             }
+        }
+        val photosDir = File(filesDir, "photos")
+        val progressPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()) { uris ->
+            if (uris.isEmpty()) return@rememberLauncherForActivityResult
+            scope.launch {
+                val wanted = uris.take((10 - currentProgressPhotos().size).coerceAtLeast(0))
+                val added = withContext(Dispatchers.IO) {
+                    wanted.mapNotNull { uri -> copyPhoto(this@MainActivity, uri)?.let { progress.adopt(it, photosDir) } }
+                }
+                if (screen == "progress") setProgressPhotos(currentProgressPhotos() + added) else added.forEach { File(it).delete() }
+                if (added.size != uris.size) message = if (wanted.size < uris.size) "Up to 10 photos per day." else "Some photos could not be added."
+            }
+        }
+        val progressCamera = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+            val path = if (result.resultCode == RESULT_OK) result.data?.getStringExtra(PhotoCaptureActivity.PHOTO_PATH) else null
+            val adopted = path?.let { progress.adopt(it, photosDir) }
+            if (adopted != null) setProgressPhotos(currentProgressPhotos() + adopted)
+            else if (path != null) message = "The photo wasn't added. Try again."
         }
         val photoCamera = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
             if (result.resultCode == RESULT_OK) result.data?.getStringExtra(PhotoCaptureActivity.PHOTO_PATH)?.let { path ->
@@ -596,6 +693,12 @@ class MainActivity : ComponentActivity() {
                     companyName = companyName, onCompanyName = { value ->
                         companyName = value
                         settings.edit().putString("company_name", value).apply()
+                    }, serverUrl = serverUrl, onServerUrl = { value ->
+                        serverUrl = value
+                        settings.edit().putString("progress_server_url", value.trim()).apply()
+                    }, uploadKey = uploadKey, onUploadKey = { value ->
+                        uploadKey = value
+                        settings.edit().putString("progress_upload_key", value.trim()).apply()
                     })
                 "recycle_bin" -> RecycleBinScreen(recycled, area, onRestore = { restoreRecycled(it) },
                     onDeleteForever = { deleteRecycledForever(it) })
@@ -616,7 +719,22 @@ class MainActivity : ComponentActivity() {
                         },
                         qrSharing = qrSharing, pdfSharing = pdfSharing,
                         onActivate = { if (jobs.any { it.state == Job.ACTIVE && it.id != job.id }) activateId = job.id else setState(job.id, Job.ACTIVE) },
-                        onPlan = { setState(job.id, Job.PLANNED) }, onComplete = { completeId = job.id })
+                        onPlan = { setState(job.id, Job.PLANNED) }, onComplete = { completeId = job.id },
+                        onClientLink = { shareClientLink(job) }) {
+                        val logs = remember(job.id, progressRevision) { progress.logs(job.id) }
+                        ProgressSection(logs, uploadingJobId == job.id, onPost = { openProgress(job) },
+                            onRetry = { uploadPending(job) }, onPhoto = { photoPath = it })
+                    }
+                }
+                "progress" -> jobs.firstOrNull { it.id == selectedId }?.let { job ->
+                    ProgressPostScreen(job, progressDate, progressNotes, progressPercent, progressPhotos, area,
+                        onNotes = { progressNotes = it }, onPercent = { progressPercent = it },
+                        onPickPhotos = { progressPicker.launch("image/*") },
+                        onTakePhoto = { progressCamera.launch(Intent(this@MainActivity, PhotoCaptureActivity::class.java)) },
+                        onRemovePhoto = { path ->
+                            setProgressPhotos(currentProgressPhotos() - path)
+                            if (path !in savedProgressPhotos()) File(path).delete()
+                        }, onPhoto = { photoPath = it }, onPost = { postProgress(job) })
                 }
                 "editor" -> {
                     val current = editor ?: if (editingId.isBlank()) drafts.firstOrNull { it.id == activeDraftId } else jobs.firstOrNull { it.id == editingId }

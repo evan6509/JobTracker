@@ -19,7 +19,7 @@ output_dir = Path(sys.argv[1])
 metadata = json.loads((output_dir / "output-metadata.json").read_text())
 elements = metadata.get("elements", [])
 
-if metadata.get("applicationId") != "com.evanchubbuck.jobtracker":
+if metadata.get("applicationId") != "com.cjm.jobtracker":
     fail("wrong application ID")
 if metadata.get("variantName") != "publishedDebug":
     fail("wrong build variant")

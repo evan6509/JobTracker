@@ -1,0 +1,124 @@
+package com.evanchubbuck.jobtracker
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.util.Base64
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
+import java.security.SecureRandom
+
+/** One contractor update per job per day; posting again the same day replaces it. */
+internal data class ProgressLog(
+    val date: String, val notes: String, val percent: Int, val photos: List<String>,
+    val postedAt: Long = System.currentTimeMillis(), val uploaded: Boolean = false
+)
+
+/** Logs and share links live apart from jobs, so phone sync, QR codes and PDFs are unchanged. */
+internal class ProgressStore(context: Context) {
+    private val prefs = context.getSharedPreferences("job_progress", Context.MODE_PRIVATE)
+    val photoDir = File(context.filesDir, "progress_photos")
+
+    fun logs(jobId: String): List<ProgressLog> = synchronized(lock) {
+        runCatching { JSONArray(prefs.getString("logs_$jobId", "[]")) }.getOrDefault(JSONArray()).let { array ->
+            (0 until array.length()).mapNotNull { array.optJSONObject(it)?.toLog() }
+        }.sortedByDescending { it.date }
+    }
+
+    /** Saves [log], replacing that day's entry, and returns photos no longer used so the caller can delete them. */
+    fun save(jobId: String, log: ProgressLog): List<String> = synchronized(lock) {
+        val old = logs(jobId)
+        val replaced = old.firstOrNull { it.date == log.date }?.photos.orEmpty() - log.photos.toSet()
+        write(jobId, old.filterNot { it.date == log.date } + log)
+        replaced
+    }
+
+    fun markUploaded(jobId: String, log: ProgressLog) = synchronized(lock) {
+        // Only the exact version that was sent; a newer edit of the same day stays pending.
+        write(jobId, logs(jobId).map { if (it == log) it.copy(uploaded = true) else it })
+    }
+
+    /** Moves a photo from the app's photo folder (camera or gallery copy) into the progress folder. */
+    fun adopt(path: String, photosDir: File): String? {
+        val source = File(path).canonicalFile
+        if (source.parentFile != photosDir.canonicalFile || !source.isFile) return null
+        val target = File(photoDir.apply { mkdirs() }, source.name)
+        return if (source.renameTo(target)) target.path else { source.delete(); null }
+    }
+
+    /** Removes a job's logs, link and photos once the job is gone for good. */
+    fun delete(jobId: String) {
+        synchronized(lock) {
+            logs(jobId).flatMap { it.photos }.forEach { File(it).delete() }
+            prefs.edit().remove("logs_$jobId").remove("token_$jobId").commit()
+        }
+    }
+
+    /** The job's permanent client link id: 128 random bits, created once. */
+    fun token(jobId: String): String = synchronized(lock) {
+        prefs.getString("token_$jobId", null) ?: ByteArray(16).also(SecureRandom()::nextBytes)
+            .let { Base64.encodeToString(it, Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP) }
+            .also { prefs.edit().putString("token_$jobId", it).commit() }
+    }
+
+    private fun write(jobId: String, logs: List<ProgressLog>) {
+        val array = JSONArray().apply { logs.sortedByDescending { it.date }.forEach { put(it.toJson()) } }
+        check(prefs.edit().putString("logs_$jobId", array.toString()).commit()) { "Could not save the progress log." }
+    }
+
+    companion object { private val lock = Any() }
+}
+
+private fun ProgressLog.toJson() = JSONObject().put("date", date).put("notes", notes).put("percent", percent)
+    .put("photos", JSONArray(photos)).put("postedAt", postedAt).put("uploaded", uploaded)
+
+private fun JSONObject.toLog(): ProgressLog? {
+    val date = optString("date").takeIf { it.matches(Regex("""\d{4}-\d{2}-\d{2}""")) } ?: return null
+    val photos = optJSONArray("photos") ?: JSONArray()
+    return ProgressLog(date, optString("notes"), optInt("percent").coerceIn(0, 100),
+        (0 until photos.length()).map { photos.optString(it) }.filter { it.isNotBlank() },
+        optLong("postedAt"), optBoolean("uploaded"))
+}
+
+internal fun clientLink(serverUrl: String, token: String) = "${serverUrl.trim().trimEnd('/')}/j/$token"
+
+internal class ProgressUploadException(message: String) : Exception(message)
+
+/** Sends one log to the progress server. Photos are re-encoded at phone-screen size to keep uploads small. */
+internal suspend fun uploadProgressLog(serverUrl: String, uploadKey: String, token: String, jobTitle: String, log: ProgressLog) =
+    withContext(Dispatchers.IO) {
+        val base = serverUrl.trim().trimEnd('/')
+        if (!base.startsWith("https://")) throw ProgressUploadException("Set an https:// server address in Settings.")
+        if (uploadKey.isBlank()) throw ProgressUploadException("Set the server upload key in Settings.")
+        val photos = JSONArray()
+        log.photos.forEach { path ->
+            val bitmap = sampledBitmap(path) ?: throw ProgressUploadException("A photo in this log is missing.")
+            val bytes = ByteArrayOutputStream().also { bitmap.compress(Bitmap.CompressFormat.JPEG, 80, it) }.toByteArray()
+            photos.put(Base64.encodeToString(bytes, Base64.NO_WRAP))
+        }
+        val body = JSONObject().put("jobTitle", jobTitle)
+            .put("log", JSONObject().put("date", log.date).put("percent", log.percent).put("notes", log.notes).put("photos", photos))
+            .toString().toByteArray(Charsets.UTF_8)
+        val connection = (URL("$base/api/jobs/$token/logs").openConnection() as HttpURLConnection).apply {
+            requestMethod = "POST"
+            doOutput = true
+            connectTimeout = 15_000
+            readTimeout = 60_000
+            setFixedLengthStreamingMode(body.size)
+            setRequestProperty("Content-Type", "application/json")
+            setRequestProperty("X-Upload-Key", uploadKey)
+        }
+        try {
+            connection.outputStream.use { it.write(body) }
+            when (val code = connection.responseCode) {
+                200 -> Unit
+                401 -> throw ProgressUploadException("The server rejected the upload key. Check it in Settings.")
+                else -> throw ProgressUploadException("The server couldn't save this update (error $code).")
+            }
+        } finally { connection.disconnect() }
+    }

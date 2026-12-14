@@ -1,6 +1,6 @@
-# JobTracker
+# CJM Job Tracker
 
-JobTracker is an offline Android app for organizing jobs, from planning through completion.
+CJM Job Tracker is an Android app for organizing jobs, from planning through completion. It is a fork of [JobTracker](https://github.com/evan6509/JobTracker) with the same screens and features, plus daily progress logs and a client share link.
 
 ## What it does
 
@@ -9,10 +9,11 @@ JobTracker is an offline Android app for organizing jobs, from planning through 
 - Save unfinished job entries as drafts and review completed work in History.
 - Export job PDFs with your choice of details and prices, and add job dates to your calendar.
 - Share jobs by QR code or sync them directly between phones.
+- Post a daily progress update for each job (notes, photos, percent complete) and send clients one permanent link to follow along.
 
 ## Install
 
-Download the latest APK from [GitHub Releases](https://github.com/evan6509/JobTracker/releases) and install it on an Android 7.0 or newer device. The published app checks silently for updates when opened; failed checks wait until the next opening. You can also use **Home menu → Check for updates**. Checking and downloading updates requires internet access; your jobs remain available offline.
+Build the APK (below) and install it on an Android 7.0 or newer device. It uses the app ID `com.cjm.jobtracker`, so it installs alongside the original JobTracker. The original's in-app update checker is turned off, because it would install the original author's releases.
 
 To build a development copy, run:
 
@@ -20,7 +21,7 @@ To build a development copy, run:
 ./gradlew :app:assembleLocalDebug
 ```
 
-Install `app/build/outputs/apk/local/debug/app-local-debug.apk`. This **Job Tracker Local** app has separate storage and can be installed alongside the published app. It does not receive published updates.
+Install `app/build/outputs/apk/local/debug/app-local-debug.apk`. This **CJM Job Tracker Local** app has separate storage and can be installed alongside the published app. It does not receive published updates.
 
 ## Share and sync
 
@@ -29,6 +30,22 @@ Install `app/build/outputs/apk/local/debug/app-local-debug.apk`. This **Job Trac
 **Sync phones** lets each phone choose which jobs and drafts to send, and which details to include for each one. Material prices are excluded unless you select them for that job or draft. On both phones, open **Sync phones**, choose what to share, allow nearby access, and compare the six-digit codes before confirming. Keep both phones on the sync screen until they show **Sync complete**. Transfers are encrypted and checked for tampering after you confirm matching codes. Both phones must use a version that supports encrypted sync; older versions use a different sync format. No internet connection or account is needed.
 
 Deleted jobs and drafts stay in the Recycle bin until restored or deleted forever. Their photos, materials, and prices are kept for restoration, and bin contents are not synced. Restoring an active job returns it to Planning. The optional **Skip confirmation for long swipes** setting moves a job or draft straight to the bin when swiped more than 70% to the left; shorter swipes still ask first.
+
+## Daily progress and client links
+
+On a job, tap **Post today's update** to write notes, set percent complete, and add up to 10 photos. Posting again the same day replaces that day's update. Updates are saved on the phone first, then sent to your progress server; if sending fails, tap **Retry upload** on the job.
+
+**Share job → Client link** sends a permanent link for that job. Clients open it in any browser with no login and see the latest update at the top, then every earlier day. Anyone with the link can view it, so send it only to the client. The link never changes. Progress logs are not included in phone sync, QR codes, or PDFs.
+
+### Progress server
+
+The server is one file with no dependencies, `server/server.js` (Node 18 or newer). It stores updates and photos under `server/data/`.
+
+```sh
+UPLOAD_KEY="$(openssl rand -hex 24)" PORT=8080 node server/server.js
+```
+
+Host it behind HTTPS (for example Caddy, or Fly.io with a volume mounted at `DATA_DIR`); the app only sends to `https://` addresses. In the app, open **Settings → Client updates** and enter the server address and the same upload key. Back up the data folder: it is the only copy of what clients see. Run the server tests with `node --test server/server.test.js`.
 
 ## Job site addresses
 

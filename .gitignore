@@ -36,3 +36,6 @@ __pycache__/
 
 # Kotlin compiler session state
 /.kotlin/
+
+# Progress server uploads
+/server/data/
