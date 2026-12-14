@@ -345,17 +345,6 @@ class MainActivity : ComponentActivity() {
             screen = "detail"
             uploadPending(job)
         }
-        fun shareClientLink(job: Job) {
-            if (!serverUrl.trim().startsWith("https://")) {
-                message = "Add your https:// server address and upload key in Settings first."
-                return
-            }
-            val link = clientLink(serverUrl, progress.token(job.id))
-            launch(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain")
-                .putExtra(Intent.EXTRA_SUBJECT, "${job.label}: progress updates")
-                .putExtra(Intent.EXTRA_TEXT, "Follow daily progress on ${job.label} here: $link"), "Send client link"),
-                "No app is available to send the link.")
-        }
         fun changeEditor(before: Job, value: Job): Job? {
             val changed = value.copy(updatedAt = System.currentTimeMillis())
             val draft = editingId.isBlank()
@@ -426,6 +415,17 @@ class MainActivity : ComponentActivity() {
         }
         fun launch(intent: Intent, failure: String) {
             try { startActivity(intent) } catch (_: ActivityNotFoundException) { message = failure }
+        }
+        fun shareClientLink(job: Job) {
+            if (!isServerUrl(serverUrl)) {
+                message = "Add your server address and upload key in Settings first."
+                return
+            }
+            val link = clientLink(serverUrl, progress.token(job.id))
+            launch(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain")
+                .putExtra(Intent.EXTRA_SUBJECT, "${job.label}: progress updates")
+                .putExtra(Intent.EXTRA_TEXT, "Follow daily progress on ${job.label} here: $link"), "Send client link"),
+                "No app is available to send the link.")
         }
         fun navigate(address: String) {
             if (address.isNotBlank()) launch(Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=${Uri.encode(address)}")), "No map app is available.")

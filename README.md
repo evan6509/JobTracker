@@ -45,7 +45,9 @@ The server is one file with no dependencies, `server/server.js` (Node 18 or newe
 UPLOAD_KEY="$(openssl rand -hex 24)" PORT=8080 node server/server.js
 ```
 
-Host it behind HTTPS (for example Caddy, or Fly.io with a volume mounted at `DATA_DIR`); the app only sends to `https://` addresses. In the app, open **Settings → Client updates** and enter the server address and the same upload key. Back up the data folder: it is the only copy of what clients see. Run the server tests with `node --test server/server.test.js`.
+For local testing, run `server/start-local.sh`: it serves plain http on port 8080 and prints the address and upload key to enter in the app. Only the **Local** build can use an `http://` address.
+
+For real clients, host it behind HTTPS (for example Caddy, or Fly.io with a volume mounted at `DATA_DIR`); the published build only sends to `https://` addresses. In the app, open **Settings → Client updates** and enter the server address and the same upload key. Back up the data folder: it is the only copy of what clients see. Run the server tests with `node --test server/server.test.js`.
 
 ## Job site addresses
 

@@ -85,6 +85,9 @@ private fun JSONObject.toLog(): ProgressLog? {
         optLong("postedAt"), optBoolean("uploaded"))
 }
 
+// http:// only works in the Local build; the published build blocks cleartext traffic.
+internal fun isServerUrl(url: String) = url.trim().let { it.startsWith("https://") || it.startsWith("http://") }
+
 internal fun clientLink(serverUrl: String, token: String) = "${serverUrl.trim().trimEnd('/')}/j/$token"
 
 internal class ProgressUploadException(message: String) : Exception(message)
@@ -93,7 +96,7 @@ internal class ProgressUploadException(message: String) : Exception(message)
 internal suspend fun uploadProgressLog(serverUrl: String, uploadKey: String, token: String, jobTitle: String, log: ProgressLog) =
     withContext(Dispatchers.IO) {
         val base = serverUrl.trim().trimEnd('/')
-        if (!base.startsWith("https://")) throw ProgressUploadException("Set an https:// server address in Settings.")
+        if (!isServerUrl(base)) throw ProgressUploadException("Set the server address in Settings.")
         if (uploadKey.isBlank()) throw ProgressUploadException("Set the server upload key in Settings.")
         val photos = JSONArray()
         log.photos.forEach { path ->
