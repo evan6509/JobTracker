@@ -10,7 +10,7 @@ android {
     }
 
     defaultConfig {
-        applicationId = "com.cjm.jobtracker"
+        applicationId = "com.evanchubbuck.jobtracker"
         minSdk = 24
         targetSdk = 37
         versionCode = providers.environmentVariable("JOBTRACKER_VERSION_CODE").orNull?.toInt() ?: 8
@@ -30,8 +30,7 @@ android {
         }
         create("published") {
             dimension = "distribution"
-            // Off: the built-in checker installs releases from the original author's GitHub repo.
-            resValue("bool", "release_updates_enabled", "false")
+            resValue("bool", "release_updates_enabled", "true")
         }
     }
 
