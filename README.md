@@ -30,6 +30,21 @@ Install `app/build/outputs/apk/local/debug/app-local-debug.apk`. This **Job Trac
 
 Deleted jobs and drafts stay in the Recycle bin until restored or deleted forever. Their photos, materials, and prices are kept for restoration, and bin contents are not synced. Restoring an active job returns it to Planning. The optional **Skip confirmation for long swipes** setting moves a job or draft straight to the bin when swiped more than 70% to the left; shorter swipes still ask first.
 
+## Estimate requests from a website
+
+This is optional and stays hidden until it is set up. When a customer sends the free-estimate form on your website, your server saves it and notifies each phone that turned notifications on. In the app, open **Estimate requests** to call the customer, start a draft job with their answers, or delete the request. The notification only names the type of project; customer details stay on the server until the app opens them.
+
+Enter the server's `https://` address and password in **Settings → Website requests**. Anyone with that password can read the requests. The app calls these addresses with the password in an `X-Upload-Key` header:
+
+| Request | Purpose |
+| --- | --- |
+| `GET /api/estimates` | Lists the requests |
+| `DELETE /api/estimates/<id>` | Deletes one |
+| `GET /api/push-config?app=<application ID>` | Returns the Firebase settings (`projectId`, `senderId`, `appId`, `apiKey`), or 404 if notifications aren't set up |
+| `POST /api/devices` | Adds this phone's notification token |
+
+Because the Firebase settings come from the server, the app builds and runs without a Firebase project.
+
 ## Job site addresses
 
 Start typing in **Street address** to see matching streets and addresses, then tap a suggestion to fill the field. Add a city for better matches. Manual address entry always remains available.

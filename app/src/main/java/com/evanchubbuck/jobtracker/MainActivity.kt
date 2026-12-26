@@ -55,8 +55,13 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
+    /** Set when a new-request notification is tapped. */
+    private var openRequests by mutableStateOf(false)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (savedInstanceState == null) openRequests = intent.getBooleanExtra(EstimateAlerts.OPEN_REQUESTS, false)
+        addOnNewIntentListener { if (it.getBooleanExtra(EstimateAlerts.OPEN_REQUESTS, false)) openRequests = true }
         val prefs = getSharedPreferences("job_tracker_settings", MODE_PRIVATE)
         val initialDarkMode = prefs.getBoolean("dark_mode", true)
         enableEdgeToEdge(
@@ -89,6 +94,13 @@ class MainActivity : ComponentActivity() {
         var qrSharing by remember { mutableStateOf(settings.getBoolean("share_qr", true)) }
         var pdfSharing by remember { mutableStateOf(settings.getBoolean("share_pdf", true)) }
         var instantDeleteOnLongSwipe by remember { mutableStateOf(settings.getBoolean("instant_draft_delete", false)) }
+        var serverUrl by remember { mutableStateOf(settings.getString("requests_server_url", "").orEmpty()) }
+        var serverKey by remember { mutableStateOf(settings.getString("requests_server_key", "").orEmpty()) }
+        var requests by remember { mutableStateOf(emptyList<EstimateRequest>()) }
+        var requestsLoading by remember { mutableStateOf(false) }
+        var requestsError by remember { mutableStateOf("") }
+        var requestAlertsOn by remember { mutableStateOf(EstimateAlerts.enabled(this)) }
+        var deleteRequest by remember { mutableStateOf<EstimateRequest?>(null) }
         val sync = remember { WifiDirectSync(this, store) }
         val releaseUpdatesEnabled = remember { resources.getBoolean(R.bool.release_updates_enabled) }
         val installedVersion = remember {
@@ -278,6 +290,40 @@ class MainActivity : ComponentActivity() {
             recycled = store.recycled()
             deleteUnusedPhotos(removed.flatMap { it.job.photos })
         }
+        fun loadRequests() {
+            if (requestsLoading) return
+            requestsLoading = true
+            scope.launch {
+                try {
+                    requests = fetchEstimates(serverUrl, serverKey)
+                    requestsError = ""
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: EstimateException) {
+                    requestsError = e.message.orEmpty()
+                } catch (_: Exception) {
+                    requestsError = "Couldn't reach the server. Check your connection and try again."
+                } finally {
+                    requestsLoading = false
+                    requestAlertsOn = EstimateAlerts.enabled(this@MainActivity)
+                }
+            }
+        }
+        fun turnOnRequestAlerts() {
+            scope.launch {
+                try {
+                    EstimateAlerts.register(this@MainActivity, serverUrl, serverKey)
+                    requestAlertsOn = EstimateAlerts.enabled(this@MainActivity)
+                    if (!requestAlertsOn) message = "Notifications are off for this app. Allow them in Android Settings."
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: EstimateException) {
+                    message = e.message.orEmpty()
+                } catch (_: Exception) {
+                    message = "Couldn't turn on notifications. Check your connection and try again."
+                }
+            }
+        }
         fun changeEditor(before: Job, value: Job): Job? {
             val changed = value.copy(updatedAt = System.currentTimeMillis())
             val draft = editingId.isBlank()
@@ -417,6 +463,29 @@ class MainActivity : ComponentActivity() {
                     }
                     if (count != uris.size) message = "Some photos could not be added."
                 }
+            }
+        }
+        val alertsRequest = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            if (granted) turnOnRequestAlerts()
+            else message = "Notifications are off for this app. Allow them in Android Settings."
+        }
+        LaunchedEffect(Unit) {
+            // Registering again on each start keeps this phone on the server's list. Failures wait for the next start.
+            if (EstimateAlerts.enabled(this@MainActivity)) scope.launch {
+                try { EstimateAlerts.register(this@MainActivity, serverUrl, serverKey) }
+                catch (e: CancellationException) { throw e }
+                catch (_: Exception) {}
+            }
+            lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                if (isServerUrl(serverUrl) && serverKey.isNotBlank()) loadRequests()
+            }
+        }
+        LaunchedEffect(openRequests, screen) {
+            if (openRequests) {
+                openRequests = false
+                editor = null
+                screen = "requests"
+                loadRequests()
             }
         }
         val photoCamera = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
@@ -574,7 +643,25 @@ class MainActivity : ComponentActivity() {
                     onReorder = { from, to ->
                         persist(reorderVisibleJobs(jobs, from, to))
                     }, onDeleteJob = { deleteJobId = it }, onDeleteJobImmediately = { deleteSavedJob(it) },
-                    instantDeleteOnLongSwipe = instantDeleteOnLongSwipe)
+                    instantDeleteOnLongSwipe = instantDeleteOnLongSwipe,
+                    requestCount = if (isServerUrl(serverUrl) && serverKey.isNotBlank()) requests.size else null,
+                    onRequests = { screen = "requests"; loadRequests() })
+                "requests" -> RequestsScreen(requests, requestsLoading, requestsError, requestAlertsOn, area,
+                    onAlerts = {
+                        if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) !=
+                            PackageManager.PERMISSION_GRANTED) alertsRequest.launch(Manifest.permission.POST_NOTIFICATIONS)
+                        else turnOnRequestAlerts()
+                    }, onRefresh = { loadRequests() },
+                    onCall = { phone -> launch(Intent(Intent.ACTION_DIAL, Uri.parse("tel:${Uri.encode(phone)}")), "No phone app is available.") },
+                    onMakeJob = { request ->
+                        if (store.drafts().size >= 3) message = "You already have three drafts. Finish or delete one, then try again."
+                        else {
+                            val draft = request.toDraftJob()
+                            store.saveDraft(draft)
+                            drafts = store.drafts()
+                            openDraft(draft.id)
+                        }
+                    }, onDelete = { deleteRequest = it })
                 "drafts" -> DraftsScreen(drafts, area, onNew = { openEditor() }, onOpen = { openDraft(it) },
                     onDelete = { deleteDraftId = it }, onDeleteImmediately = { discardDraft(it) },
                     instantDeleteOnLongSwipe = instantDeleteOnLongSwipe)
@@ -596,6 +683,12 @@ class MainActivity : ComponentActivity() {
                     companyName = companyName, onCompanyName = { value ->
                         companyName = value
                         settings.edit().putString("company_name", value).apply()
+                    }, serverUrl = serverUrl, onServerUrl = { value ->
+                        serverUrl = value
+                        settings.edit().putString("requests_server_url", value.trim()).apply()
+                    }, serverKey = serverKey, onServerKey = { value ->
+                        serverKey = value
+                        settings.edit().putString("requests_server_key", value.trim()).apply()
                     })
                 "recycle_bin" -> RecycleBinScreen(recycled, area, onRestore = { restoreRecycled(it) },
                     onDeleteForever = { deleteRecycledForever(it) })
@@ -707,6 +800,23 @@ class MainActivity : ComponentActivity() {
             text = { Text("This moves the job, its materials, prices, and photos to the Recycle bin in Settings. You can restore it later.") },
             confirmButton = { TextButton(onClick = { deleteSavedJob(id); deleteJobId = null }) { Text("Delete", color = MaterialTheme.colorScheme.error) } },
             dismissButton = { TextButton(onClick = { deleteJobId = null }) { Text("Cancel") } }) }
+        deleteRequest?.let { request -> AlertDialog(onDismissRequest = { deleteRequest = null },
+            title = { Text("Delete ${request.name}'s request?") },
+            text = { Text("This removes it from the server for every phone and can't be undone. Jobs you made from it stay.") },
+            confirmButton = { TextButton(onClick = {
+                deleteRequest = null
+                scope.launch {
+                    try {
+                        deleteEstimate(serverUrl, serverKey, request.id)
+                        requests = requests.filterNot { it.id == request.id }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        message = (e as? EstimateException)?.message ?: "Couldn't delete the request. Try again when you're online."
+                    }
+                }
+            }) { Text("Delete", color = MaterialTheme.colorScheme.error) } },
+            dismissButton = { TextButton(onClick = { deleteRequest = null }) { Text("Cancel") } }) }
         photoPath?.let { path -> AlertDialog(onDismissRequest = { photoPath = null },
             text = { PhotoImage(path, Modifier.fillMaxWidth().height(350.dp)) },
             confirmButton = { TextButton(onClick = { photoPath = null }) { Text("Close") } }) }

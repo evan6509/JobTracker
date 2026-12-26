@@ -40,13 +40,13 @@ import java.util.Locale
 
 internal val UiInk: Color @Composable get() = MaterialTheme.colorScheme.onSurface
 internal val UiCanvas: Color @Composable get() = MaterialTheme.colorScheme.background
-private val muted: Color @Composable get() = MaterialTheme.colorScheme.onSurfaceVariant
+internal val muted: Color @Composable get() = MaterialTheme.colorScheme.onSurfaceVariant
 private val green: Color @Composable get() = MaterialTheme.colorScheme.primary
 private val amber: Color @Composable get() = Color(0xFFD5A84D)
 private fun Job.displayState(): String = if (state == Job.PLANNED) "PLANNING" else state.uppercase(Locale.US)
 
 @Composable
-private fun PageTitle(title: String, subtitle: String) {
+internal fun PageTitle(title: String, subtitle: String) {
     Text(title, color = UiInk, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
     if (subtitle.isNotBlank()) Text(subtitle, color = muted)
     Spacer(Modifier.height(20.dp))
@@ -56,7 +56,8 @@ private fun PageTitle(title: String, subtitle: String) {
 internal fun HomeScreen(jobs: List<Job>, draftCount: Int, modifier: Modifier, onNew: () -> Unit, onDrafts: () -> Unit,
     onOpen: (String) -> Unit, onNavigate: (String) -> Unit, onScan: () -> Unit, onSync: () -> Unit,
     onReorder: (Int, Int) -> Unit, onDeleteJob: (String) -> Unit,
-    onDeleteJobImmediately: (String) -> Unit, instantDeleteOnLongSwipe: Boolean) {
+    onDeleteJobImmediately: (String) -> Unit, instantDeleteOnLongSwipe: Boolean,
+    requestCount: Int? = null, onRequests: () -> Unit = {}) {
     val visible = jobs.filter { it.state != Job.COMPLETED }.sortedBy { it.priority }
     Column(modifier.padding(20.dp)) {
         Text("Your jobs", color = UiInk, style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
@@ -64,6 +65,10 @@ internal fun HomeScreen(jobs: List<Job>, draftCount: Int, modifier: Modifier, on
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Button(onClick = onNew, modifier = Modifier.weight(1f)) { Text("New job") }
             OutlinedButton(onClick = onDrafts, modifier = Modifier.weight(1f)) { Text("Drafts ($draftCount)") }
+        }
+        // Shown once a server is set up, because requests come from it.
+        if (requestCount != null) OutlinedButton(onClick = onRequests, modifier = Modifier.fillMaxWidth().padding(top = 10.dp)) {
+            Text("Estimate requests ($requestCount)")
         }
         Spacer(Modifier.height(20.dp))
         if (visible.isEmpty()) {
@@ -211,7 +216,8 @@ internal fun SettingsScreen(darkMode: Boolean, onDarkMode: (Boolean) -> Unit,
     qrSharing: Boolean, onQrSharing: (Boolean) -> Unit, pdfSharing: Boolean, onPdfSharing: (Boolean) -> Unit,
     instantDeleteOnLongSwipe: Boolean, onInstantDeleteOnLongSwipe: (Boolean) -> Unit,
     version: String, modifier: Modifier, onRecycleBin: () -> Unit,
-    companyName: String, onCompanyName: (String) -> Unit) {
+    companyName: String, onCompanyName: (String) -> Unit,
+    serverUrl: String, onServerUrl: (String) -> Unit, serverKey: String, onServerKey: (String) -> Unit) {
     Column(modifier.verticalScroll(rememberScrollState()).padding(20.dp)) {
         PageTitle("Settings", "")
         Text("Company", color = muted, style = MaterialTheme.typography.titleSmall)
@@ -220,6 +226,21 @@ internal fun SettingsScreen(darkMode: Boolean, onDarkMode: (Boolean) -> Unit,
             OutlinedTextField(value = companyName, onValueChange = onCompanyName,
                 label = { Text("Company name") }, singleLine = true,
                 supportingText = { Text("Shown on exported PDFs. Saved automatically.") },
+                modifier = Modifier.fillMaxWidth().padding(16.dp))
+        }
+        Spacer(Modifier.height(20.dp))
+        Text("Website requests", color = muted, style = MaterialTheme.typography.titleSmall)
+        Spacer(Modifier.height(8.dp))
+        OutlinedCard(Modifier.fillMaxWidth()) {
+            OutlinedTextField(value = serverUrl, onValueChange = onServerUrl,
+                label = { Text("Server address") }, singleLine = true, placeholder = { Text("https://requests.example.com") },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 16.dp))
+            OutlinedTextField(value = serverKey, onValueChange = onServerKey,
+                label = { Text("Server password") }, singleLine = true,
+                visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                supportingText = { Text("Optional. Shows estimate requests from your website. Saved automatically.") },
                 modifier = Modifier.fillMaxWidth().padding(16.dp))
         }
         Spacer(Modifier.height(20.dp))
