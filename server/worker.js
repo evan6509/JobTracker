@@ -316,4 +316,3 @@ ${!job ? '<p class="muted">This link has no updates yet. Check back soon.</p>'
 ${entry(latest, token, true)}${history.length ? `<h2>Job history</h2>${history.map((l) => entry(l, token, false)).join('')}` : ''}`}
 </main></body></html>`;
 }
-
