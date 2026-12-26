@@ -56,7 +56,8 @@ internal fun PageTitle(title: String, subtitle: String) {
 internal fun HomeScreen(jobs: List<Job>, draftCount: Int, modifier: Modifier, onNew: () -> Unit, onDrafts: () -> Unit,
     onOpen: (String) -> Unit, onNavigate: (String) -> Unit, onScan: () -> Unit, onSync: () -> Unit,
     onReorder: (Int, Int) -> Unit, onDeleteJob: (String) -> Unit,
-    onDeleteJobImmediately: (String) -> Unit, instantDeleteOnLongSwipe: Boolean) {
+    onDeleteJobImmediately: (String) -> Unit, instantDeleteOnLongSwipe: Boolean,
+    requestCount: Int? = null, onRequests: () -> Unit = {}) {
     val visible = jobs.filter { it.state != Job.COMPLETED }.sortedBy { it.priority }
     Column(modifier.padding(20.dp)) {
         Text("Your jobs", color = UiInk, style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
@@ -64,6 +65,10 @@ internal fun HomeScreen(jobs: List<Job>, draftCount: Int, modifier: Modifier, on
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Button(onClick = onNew, modifier = Modifier.weight(1f)) { Text("New job") }
             OutlinedButton(onClick = onDrafts, modifier = Modifier.weight(1f)) { Text("Drafts ($draftCount)") }
+        }
+        // Shown once a server is set up, because requests come from it.
+        if (requestCount != null) OutlinedButton(onClick = onRequests, modifier = Modifier.fillMaxWidth().padding(top = 10.dp)) {
+            Text("Estimate requests ($requestCount)")
         }
         Spacer(Modifier.height(20.dp))
         if (visible.isEmpty()) {
@@ -234,7 +239,7 @@ internal fun SettingsScreen(darkMode: Boolean, onDarkMode: (Boolean) -> Unit,
             OutlinedTextField(value = uploadKey, onValueChange = onUploadKey,
                 label = { Text("Upload key") }, singleLine = true,
                 visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
-                supportingText = { Text("Daily updates are sent here for your clients' job links. Saved automatically.") },
+                supportingText = { Text("Daily updates are sent here for your clients' job links, and website estimate requests come from here. Saved automatically.") },
                 modifier = Modifier.fillMaxWidth().padding(16.dp))
         }
         Spacer(Modifier.height(20.dp))
