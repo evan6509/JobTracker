@@ -32,18 +32,11 @@ Deleted jobs and drafts stay in the Recycle bin until restored or deleted foreve
 
 ## Estimate requests from a website
 
-This is optional and stays hidden until it is set up. When a customer sends the free-estimate form on your website, your server saves it and notifies each phone that turned notifications on. In the app, open **Estimate requests** to call the customer, start a draft job with their answers, or delete the request. The notification only names the type of project; customer details stay on the server until the app opens them.
+This is optional and stays hidden until it is set up. When a customer sends the free-estimate form on your website, your server saves it. In the app, open **Estimate requests** to call the customer, start a draft job with their answers, or delete the request.
 
-Enter the server's `https://` address and password in **Settings → Website requests**. Anyone with that password can read the requests. The app calls these addresses with the password in an `X-Upload-Key` header:
+Enter the server's `https://` address and password in **Settings → Website requests**. Anyone with that password can read and delete the requests. Tap **Turn on** to get notifications: the app checks the server about every 15 minutes, and Android can make that longer while the phone is idle. A notification names only the type of project.
 
-| Request | Purpose |
-| --- | --- |
-| `GET /api/estimates` | Lists the requests |
-| `DELETE /api/estimates/<id>` | Deletes one |
-| `GET /api/push-config?app=<application ID>` | Returns the Firebase settings (`projectId`, `senderId`, `appId`, `apiKey`), or 404 if notifications aren't set up |
-| `POST /api/devices` | Adds this phone's notification token |
-
-Because the Firebase settings come from the server, the app builds and runs without a Firebase project.
+The app sends the password in an `X-Upload-Key` header with `GET /api/estimates`, which lists the requests, and `DELETE /api/estimates/<id>`, which deletes one.
 
 ## Job site addresses
 

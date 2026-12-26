@@ -20,6 +20,13 @@ class EstimateRequestsTest {
     }
 
     @Test
+    fun onlyNewRequestsNotifyOldestFirst() {
+        val list = listOf(request.copy(id = "3", receivedAt = 9), request.copy(id = "2", receivedAt = 7), request)
+        assertEquals(listOf("2", "3"), unseen(list, 5).map { it.id })
+        assertTrue(unseen(list, 9).isEmpty())
+    }
+
+    @Test
     fun draftKeepsEveryAnswerAndCanBeFinished() {
         val job = request.toDraftJob()
         assertEquals("Deck, Pat Doe", job.title)

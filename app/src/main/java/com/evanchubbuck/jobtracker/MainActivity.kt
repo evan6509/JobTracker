@@ -296,6 +296,7 @@ class MainActivity : ComponentActivity() {
             scope.launch {
                 try {
                     requests = fetchEstimates(serverUrl, serverKey)
+                    EstimateAlerts.markSeen(this@MainActivity, requests)
                     requestsError = ""
                 } catch (e: CancellationException) {
                     throw e
@@ -310,19 +311,9 @@ class MainActivity : ComponentActivity() {
             }
         }
         fun turnOnRequestAlerts() {
-            scope.launch {
-                try {
-                    EstimateAlerts.register(this@MainActivity, serverUrl, serverKey)
-                    requestAlertsOn = EstimateAlerts.enabled(this@MainActivity)
-                    if (!requestAlertsOn) message = "Notifications are off for this app. Allow them in Android Settings."
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: EstimateException) {
-                    message = e.message.orEmpty()
-                } catch (_: Exception) {
-                    message = "Couldn't turn on notifications. Check your connection and try again."
-                }
-            }
+            EstimateAlerts.turnOn(this)
+            requestAlertsOn = EstimateAlerts.enabled(this)
+            if (!requestAlertsOn) message = "Notifications are off for this app. Allow them in Android Settings."
         }
         fun changeEditor(before: Job, value: Job): Job? {
             val changed = value.copy(updatedAt = System.currentTimeMillis())
@@ -470,12 +461,7 @@ class MainActivity : ComponentActivity() {
             else message = "Notifications are off for this app. Allow them in Android Settings."
         }
         LaunchedEffect(Unit) {
-            // Registering again on each start keeps this phone on the server's list. Failures wait for the next start.
-            if (EstimateAlerts.enabled(this@MainActivity)) scope.launch {
-                try { EstimateAlerts.register(this@MainActivity, serverUrl, serverKey) }
-                catch (e: CancellationException) { throw e }
-                catch (_: Exception) {}
-            }
+            EstimateAlerts.schedule(this@MainActivity)
             lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
                 if (isServerUrl(serverUrl) && serverKey.isNotBlank()) loadRequests()
             }

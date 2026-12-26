@@ -21,7 +21,7 @@ internal fun RequestsScreen(requests: List<EstimateRequest>, loading: Boolean, e
             PageTitle("Estimate requests", "Sent from your website.")
             if (!alertsOn) OutlinedCard(Modifier.fillMaxWidth().padding(bottom = 12.dp)) {
                 Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Get a notification on this phone when a request comes in.", color = UiInk, modifier = Modifier.weight(1f))
+                    Text("Get a notification when a request comes in. The app checks about every 15 minutes.", color = UiInk, modifier = Modifier.weight(1f))
                     TextButton(onClick = onAlerts) { Text("Turn on") }
                 }
             }

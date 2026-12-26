@@ -1,21 +1,22 @@
 package com.evanchubbuck.jobtracker
 
 import android.annotation.SuppressLint
-import android.app.Application
 import android.app.PendingIntent
+import android.app.job.JobInfo
+import android.app.job.JobParameters
+import android.app.job.JobScheduler
+import android.app.job.JobService
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import androidx.core.app.NotificationChannelCompat
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
-import com.google.android.gms.tasks.Tasks
-import com.google.firebase.FirebaseApp
-import com.google.firebase.FirebaseOptions
-import com.google.firebase.messaging.FirebaseMessaging
-import com.google.firebase.messaging.FirebaseMessagingService
-import com.google.firebase.messaging.RemoteMessage
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -54,7 +55,7 @@ internal fun isServerUrl(url: String) = url.trim().startsWith("https://")
 
 internal class EstimateException(message: String) : Exception(message)
 
-private suspend fun estimateCall(serverUrl: String, serverKey: String, method: String, path: String, body: JSONObject? = null): String =
+private suspend fun estimateCall(serverUrl: String, serverKey: String, method: String, path: String): String =
     withContext(Dispatchers.IO) {
         if (!isServerUrl(serverUrl) || serverKey.isBlank()) {
             throw EstimateException("Add your server address and password in Settings first.")
@@ -66,15 +67,10 @@ private suspend fun estimateCall(serverUrl: String, serverKey: String, method: S
             setRequestProperty("X-Upload-Key", serverKey.trim())
         }
         try {
-            if (body != null) {
-                connection.doOutput = true
-                connection.setRequestProperty("Content-Type", "application/json")
-                connection.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
-            }
             when (val code = connection.responseCode) {
                 200 -> connection.inputStream.bufferedReader().use { it.readText() }
                 401 -> throw EstimateException("The server rejected the password. Check it in Settings.")
-                404 -> throw EstimateException("This isn't set up on your server yet.")
+                404 -> throw EstimateException("That server doesn't have estimate requests. Check the address in Settings.")
                 else -> throw EstimateException("The server couldn't do that (error $code).")
             }
         } finally { connection.disconnect() }
@@ -87,48 +83,51 @@ internal suspend fun deleteEstimate(serverUrl: String, serverKey: String, id: St
     estimateCall(serverUrl, serverKey, "DELETE", "/api/estimates/$id")
 }
 
-/**
- * Notifications for new requests. The Firebase settings come from the server instead of the build,
- * so the app builds and runs normally without a Firebase project.
- */
+/** The requests that came in after [lastSeen], oldest first. */
+internal fun unseen(requests: List<EstimateRequest>, lastSeen: Long) =
+    requests.filter { it.receivedAt > lastSeen }.sortedBy { it.receivedAt }
+
+/** Notifications for new requests. Android runs [EstimateCheckService] about every 15 minutes, less often when the phone is idle. */
 internal object EstimateAlerts {
     const val OPEN_REQUESTS = "open_requests"
     private const val CHANNEL = "estimate_requests"
-    private val configKeys = listOf("projectId", "senderId", "appId", "apiKey")
+    private const val JOB_ID = 4201
+    private const val INTERVAL = 15 * 60 * 1000L
     private fun prefs(context: Context) = context.getSharedPreferences("estimate_alerts", Context.MODE_PRIVATE)
 
     fun enabled(context: Context) = prefs(context).getBoolean("enabled", false) &&
         NotificationManagerCompat.from(context).areNotificationsEnabled()
 
-    /** Must run at every process start: a push can start the app with no screen open. */
-    fun initialize(context: Context): Boolean {
-        if (FirebaseApp.getApps(context).isNotEmpty()) return true
-        val saved = configKeys.associateWith { prefs(context).getString(it, "").orEmpty() }
-        if (saved.values.any { it.isBlank() }) return false
-        FirebaseApp.initializeApp(context, FirebaseOptions.Builder()
-            .setProjectId(saved.getValue("projectId")).setGcmSenderId(saved.getValue("senderId"))
-            .setApplicationId(saved.getValue("appId")).setApiKey(saved.getValue("apiKey")).build())
-        return true
-    }
-
-    /** Gets the Firebase settings from the server, then tells the server to notify this phone. */
-    suspend fun register(context: Context, serverUrl: String, serverKey: String) {
-        val config = JSONObject(estimateCall(serverUrl, serverKey, "GET", "/api/push-config?app=${context.packageName}"))
-        prefs(context).edit().apply { configKeys.forEach { putString(it, config.getString(it)) } }.commit()
-        val token = withContext(Dispatchers.IO) {
-            check(initialize(context)) { "Firebase settings are missing." }
-            Tasks.await(FirebaseMessaging.getInstance().token)
-        }
-        sendToken(serverUrl, serverKey, token)
+    fun turnOn(context: Context) {
         prefs(context).edit().putBoolean("enabled", true).apply()
+        schedule(context)
     }
 
-    suspend fun sendToken(serverUrl: String, serverKey: String, token: String) {
-        estimateCall(serverUrl, serverKey, "POST", "/api/devices", JSONObject().put("token", token))
+    /** Keeps an existing schedule, because replacing it would start the wait over. */
+    fun schedule(context: Context) {
+        val scheduler = context.getSystemService(JobScheduler::class.java)
+        if (!enabled(context) || scheduler.getPendingJob(JOB_ID) != null) return
+        scheduler.schedule(JobInfo.Builder(JOB_ID, ComponentName(context, EstimateCheckService::class.java))
+            .setPeriodic(INTERVAL).setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).setPersisted(true).build())
+    }
+
+    /** Requests already shown in the app don't need a notification. */
+    fun markSeen(context: Context, requests: List<EstimateRequest>) {
+        val newest = requests.maxOfOrNull { it.receivedAt } ?: return
+        if (newest > prefs(context).getLong("last_seen", 0)) prefs(context).edit().putLong("last_seen", newest).commit()
+    }
+
+    suspend fun check(context: Context) {
+        if (!enabled(context)) return
+        val settings = context.getSharedPreferences("job_tracker_settings", Context.MODE_PRIVATE)
+        val requests = fetchEstimates(settings.getString("requests_server_url", "").orEmpty(),
+            settings.getString("requests_server_key", "").orEmpty())
+        unseen(requests, prefs(context).getLong("last_seen", 0)).forEach { show(context, it.id, it.project) }
+        markSeen(context, requests)
     }
 
     @SuppressLint("MissingPermission") // areNotificationsEnabled is false without the permission.
-    fun show(context: Context, id: String, project: String) {
+    private fun show(context: Context, id: String, project: String) {
         val manager = NotificationManagerCompat.from(context)
         if (!manager.areNotificationsEnabled()) return
         manager.createNotificationChannel(NotificationChannelCompat.Builder(CHANNEL, NotificationManagerCompat.IMPORTANCE_HIGH)
@@ -143,29 +142,22 @@ internal object EstimateAlerts {
     }
 }
 
-class JobTrackerApplication : Application() {
-    override fun onCreate() {
-        super.onCreate()
-        EstimateAlerts.initialize(this)
-    }
-}
+class EstimateCheckService : JobService() {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
-class EstimateMessagingService : FirebaseMessagingService() {
-    override fun onMessageReceived(message: RemoteMessage) {
-        if (message.data["type"] == "estimate") {
-            EstimateAlerts.show(this, message.data["id"].orEmpty(), message.data["project"].orEmpty())
+    override fun onStartJob(params: JobParameters): Boolean {
+        scope.launch {
+            // Offline or a server problem: the next check tries again, and the app shows the error when it is opened.
+            runCatching { EstimateAlerts.check(this@EstimateCheckService) }
+            jobFinished(params, false)
         }
+        return true
     }
 
-    // Called on a background thread. If this fails, the app registers again the next time it opens.
-    override fun onNewToken(token: String) {
-        if (!EstimateAlerts.enabled(this)) return
-        val settings = getSharedPreferences("job_tracker_settings", MODE_PRIVATE)
-        runCatching {
-            runBlocking {
-                EstimateAlerts.sendToken(settings.getString("requests_server_url", "").orEmpty(),
-                    settings.getString("requests_server_key", "").orEmpty(), token)
-            }
-        }
+    override fun onStopJob(params: JobParameters): Boolean = false
+
+    override fun onDestroy() {
+        scope.cancel()
+        super.onDestroy()
     }
 }
