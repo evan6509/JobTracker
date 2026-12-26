@@ -105,6 +105,7 @@ class MainActivity : ComponentActivity() {
         var progressRevision by remember { mutableIntStateOf(0) }
         var uploadingJobId by remember { mutableStateOf("") }
         var changingLink by remember { mutableStateOf(false) }
+        var linkOffJobId by remember { mutableStateOf<String?>(null) }
         val serverReady = isServerUrl(serverUrl) && serverKey.isNotBlank()
         var progressDate by rememberSaveable { mutableStateOf("") }
         var progressNotes by rememberSaveable { mutableStateOf("") }
@@ -826,7 +827,7 @@ class MainActivity : ComponentActivity() {
                         val linkOn = remember(job.id, progressRevision) { progress.linkOn(job.id) }
                         if (serverReady || logs.isNotEmpty()) ProgressSection(logs, uploadingJobId == job.id, linkOn, changingLink,
                             onPost = { openProgress(job) }, onRetry = { uploadPending(job) }, onPhoto = { photoPath = it },
-                            onSendLink = { changeClientLink(job, true) }, onLinkOff = { changeClientLink(job, false) })
+                            onSendLink = { changeClientLink(job, true) }, onLinkOff = { linkOffJobId = job.id })
                     }
                 }
                 "progress" -> jobs.firstOrNull { it.id == selectedId }?.let { job ->
@@ -929,6 +930,14 @@ class MainActivity : ComponentActivity() {
             text = { Text("This moves the job, its materials, prices, and photos to the Recycle bin in Settings. You can restore it later.") },
             confirmButton = { TextButton(onClick = { deleteSavedJob(id); deleteJobId = null }) { Text("Delete", color = MaterialTheme.colorScheme.error) } },
             dismissButton = { TextButton(onClick = { deleteJobId = null }) { Text("Cancel") } }) }
+        linkOffJobId?.let { id -> AlertDialog(onDismissRequest = { linkOffJobId = null },
+            title = { Text("Are you sure?") },
+            text = { Text("Your client won't be able to open the page for ${jobs.firstOrNull { it.id == id }?.label ?: "this job"} anymore. Sending the link again turns it back on.") },
+            confirmButton = { TextButton(onClick = {
+                linkOffJobId = null
+                jobs.firstOrNull { it.id == id }?.let { changeClientLink(it, false) }
+            }) { Text("Turn off", color = MaterialTheme.colorScheme.error) } },
+            dismissButton = { TextButton(onClick = { linkOffJobId = null }) { Text("Keep it on") } }) }
         deleteRequest?.let { request -> AlertDialog(onDismissRequest = { deleteRequest = null },
             title = { Text("Delete ${request.name}'s request?") },
             text = { Text("This removes it from the server for every phone and can't be undone. Jobs you made from it stay.") },
