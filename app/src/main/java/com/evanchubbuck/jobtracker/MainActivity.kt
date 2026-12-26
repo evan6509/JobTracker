@@ -101,6 +101,19 @@ class MainActivity : ComponentActivity() {
         var requestsError by remember { mutableStateOf("") }
         var requestAlertsOn by remember { mutableStateOf(EstimateAlerts.enabled(this)) }
         var deleteRequest by remember { mutableStateOf<EstimateRequest?>(null) }
+        val progress = remember { ProgressStore(this) }
+        var progressRevision by remember { mutableIntStateOf(0) }
+        var uploadingJobId by remember { mutableStateOf("") }
+        var changingLink by remember { mutableStateOf(false) }
+        val serverReady = isServerUrl(serverUrl) && serverKey.isNotBlank()
+        var progressDate by rememberSaveable { mutableStateOf("") }
+        var progressNotes by rememberSaveable { mutableStateOf("") }
+        var progressPercent by rememberSaveable { mutableIntStateOf(0) }
+        // Newline-joined so the unsaved photo list survives rotation.
+        var progressPhotosRaw by rememberSaveable { mutableStateOf("") }
+        fun currentProgressPhotos() = progressPhotosRaw.lines().filter { it.isNotBlank() }
+        val progressPhotos = currentProgressPhotos()
+        fun setProgressPhotos(paths: List<String>) { progressPhotosRaw = paths.joinToString("\n") }
         val sync = remember { WifiDirectSync(this, store) }
         val releaseUpdatesEnabled = remember { resources.getBoolean(R.bool.release_updates_enabled) }
         val installedVersion = remember {
@@ -285,10 +298,79 @@ class MainActivity : ComponentActivity() {
                 RecycleRestoreResult.MISSING -> recycled = store.recycled()
             }
         }
+        /** Turns off the client links of jobs deleted for good. Any that can't be reached are tried again at the next start. */
+        fun closeDeletedLinks() {
+            if (!isServerUrl(serverUrl) || serverKey.isBlank()) return
+            scope.launch {
+                progress.linksToClose().forEach { token ->
+                    try {
+                        setClientLink(serverUrl, serverKey, token, "", false)
+                        progress.linkClosed(token)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {}
+                }
+            }
+        }
         fun deleteRecycledForever(ids: Set<String>) {
             val removed = store.deleteRecycled(ids)
             recycled = store.recycled()
             deleteUnusedPhotos(removed.flatMap { it.job.photos })
+            val remaining = (store.jobs() + store.drafts() + recycled.map { it.job }).map { it.id }.toSet()
+            removed.map { it.job.id }.filter { it !in remaining }.forEach(progress::delete)
+            closeDeletedLinks()
+        }
+        fun uploadPending(job: Job) {
+            if (uploadingJobId.isNotBlank()) return
+            val pending = progress.logs(job.id).filter { !it.uploaded }.sortedBy { it.date }
+            if (pending.isEmpty()) return
+            uploadingJobId = job.id
+            scope.launch {
+                try {
+                    for (log in pending) {
+                        uploadProgressLog(serverUrl, serverKey, progress.token(job.id), job.label, log)
+                        progress.markUploaded(job.id, log)
+                        progressRevision++
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: ProgressUploadException) {
+                    message = "${e.message} The update is saved on this phone."
+                } catch (_: Exception) {
+                    message = "Couldn't reach the server. The update is saved on this phone; tap Retry upload when you're online."
+                } finally {
+                    uploadingJobId = ""
+                    progressRevision++
+                }
+            }
+        }
+        fun openProgress(job: Job) {
+            val logs = progress.logs(job.id)
+            progressDate = todayDate()
+            val today = logs.firstOrNull { it.date == progressDate }
+            progressNotes = today?.notes.orEmpty()
+            progressPercent = today?.percent ?: logs.firstOrNull()?.percent ?: 0
+            setProgressPhotos(today?.photos.orEmpty())
+            screen = "progress"
+        }
+        fun savedProgressPhotos() = progress.logs(selectedId).flatMap { it.photos }.toSet()
+        fun discardProgressDraft() {
+            val kept = savedProgressPhotos()
+            currentProgressPhotos().filter { it !in kept }.forEach { File(it).delete() }
+            setProgressPhotos(emptyList())
+        }
+        fun postProgress(job: Job) {
+            try {
+                progress.save(job.id, ProgressLog(progressDate, progressNotes.trim(), progressPercent, currentProgressPhotos()))
+                    .forEach { File(it).delete() }
+            } catch (_: Exception) {
+                message = "Couldn't save the update. Try again."
+                return
+            }
+            setProgressPhotos(emptyList())
+            progressRevision++
+            screen = "detail"
+            uploadPending(job)
         }
         fun loadRequests() {
             if (requestsLoading) return
@@ -377,6 +459,7 @@ class MainActivity : ComponentActivity() {
             when (screen) {
                 "editor" -> closeEditor()
                 "share", "client_pdf" -> screen = "detail"
+                "progress" -> { discardProgressDraft(); screen = "detail" }
                 "recycle_bin" -> screen = "settings"
                 "pdf" -> { screen = pdfReturnScreen; pdfPath = ""; pdfSubject = "" }
                 else -> screen = "home"
@@ -384,6 +467,30 @@ class MainActivity : ComponentActivity() {
         }
         fun launch(intent: Intent, failure: String) {
             try { startActivity(intent) } catch (_: ActivityNotFoundException) { message = failure }
+        }
+        fun changeClientLink(job: Job, on: Boolean) {
+            if (changingLink) return
+            changingLink = true
+            scope.launch {
+                try {
+                    val link = setClientLink(serverUrl, serverKey, progress.token(job.id), job.label, on)
+                    progress.setLinkOn(job.id, on)
+                    if (on) launch(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain")
+                        .putExtra(Intent.EXTRA_SUBJECT, "${job.label}: progress updates")
+                        .putExtra(Intent.EXTRA_TEXT, "Follow the progress on ${job.label} here: $link"), "Send client link"),
+                        "No app is available to send the link.")
+                    else message = "The client link is off, so the page no longer opens. Send the link again to turn it back on."
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: ProgressUploadException) {
+                    message = e.message.orEmpty()
+                } catch (_: Exception) {
+                    message = "Couldn't reach the server, so the client link hasn't changed. Try again when you're online."
+                } finally {
+                    changingLink = false
+                    progressRevision++
+                }
+            }
         }
         fun navigate(address: String) {
             if (address.isNotBlank()) launch(Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=${Uri.encode(address)}")), "No map app is available.")
@@ -462,6 +569,7 @@ class MainActivity : ComponentActivity() {
         }
         LaunchedEffect(Unit) {
             EstimateAlerts.schedule(this@MainActivity)
+            closeDeletedLinks()
             lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
                 if (isServerUrl(serverUrl) && serverKey.isNotBlank()) loadRequests()
             }
@@ -473,6 +581,24 @@ class MainActivity : ComponentActivity() {
                 screen = "requests"
                 loadRequests()
             }
+        }
+        val photosDir = File(filesDir, "photos")
+        val progressPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()) { uris ->
+            if (uris.isEmpty()) return@rememberLauncherForActivityResult
+            scope.launch {
+                val wanted = uris.take((10 - currentProgressPhotos().size).coerceAtLeast(0))
+                val added = withContext(Dispatchers.IO) {
+                    wanted.mapNotNull { uri -> copyPhoto(this@MainActivity, uri)?.let { progress.adopt(it, photosDir) } }
+                }
+                if (screen == "progress") setProgressPhotos(currentProgressPhotos() + added) else added.forEach { File(it).delete() }
+                if (added.size != uris.size) message = if (wanted.size < uris.size) "Up to 10 photos per day." else "Some photos could not be added."
+            }
+        }
+        val progressCamera = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+            val path = if (result.resultCode == RESULT_OK) result.data?.getStringExtra(PhotoCaptureActivity.PHOTO_PATH) else null
+            val adopted = path?.let { progress.adopt(it, photosDir) }
+            if (adopted != null) setProgressPhotos(currentProgressPhotos() + adopted)
+            else if (path != null) message = "The photo wasn't added. Try again."
         }
         val photoCamera = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
             if (result.resultCode == RESULT_OK) result.data?.getStringExtra(PhotoCaptureActivity.PHOTO_PATH)?.let { path ->
@@ -695,7 +821,23 @@ class MainActivity : ComponentActivity() {
                         },
                         qrSharing = qrSharing, pdfSharing = pdfSharing,
                         onActivate = { if (jobs.any { it.state == Job.ACTIVE && it.id != job.id }) activateId = job.id else setState(job.id, Job.ACTIVE) },
-                        onPlan = { setState(job.id, Job.PLANNED) }, onComplete = { completeId = job.id })
+                        onPlan = { setState(job.id, Job.PLANNED) }, onComplete = { completeId = job.id }) {
+                        val logs = remember(job.id, progressRevision) { progress.logs(job.id) }
+                        val linkOn = remember(job.id, progressRevision) { progress.linkOn(job.id) }
+                        if (serverReady || logs.isNotEmpty()) ProgressSection(logs, uploadingJobId == job.id, linkOn, changingLink,
+                            onPost = { openProgress(job) }, onRetry = { uploadPending(job) }, onPhoto = { photoPath = it },
+                            onSendLink = { changeClientLink(job, true) }, onLinkOff = { changeClientLink(job, false) })
+                    }
+                }
+                "progress" -> jobs.firstOrNull { it.id == selectedId }?.let { job ->
+                    ProgressPostScreen(job, progressDate, progressNotes, progressPercent, progressPhotos, area,
+                        onNotes = { progressNotes = it }, onPercent = { progressPercent = it },
+                        onPickPhotos = { progressPicker.launch("image/*") },
+                        onTakePhoto = { progressCamera.launch(Intent(this@MainActivity, PhotoCaptureActivity::class.java)) },
+                        onRemovePhoto = { path ->
+                            setProgressPhotos(currentProgressPhotos() - path)
+                            if (path !in savedProgressPhotos()) File(path).delete()
+                        }, onPhoto = { photoPath = it }, onPost = { postProgress(job) })
                 }
                 "editor" -> {
                     val current = editor ?: if (editingId.isBlank()) drafts.firstOrNull { it.id == activeDraftId } else jobs.firstOrNull { it.id == editingId }
@@ -768,7 +910,8 @@ class MainActivity : ComponentActivity() {
             dismissButton = { TextButton(onClick = { deleteDraftId = null }) { Text("Cancel") } }) }
         if (clearAllData) AlertDialog(onDismissRequest = { clearAllData = false },
             title = { Text("Clear all JobTracker data?") },
-            text = { Text("This erases all jobs, drafts, the Recycle bin, photos saved in JobTracker, material prices, settings, and app permissions on this phone. Copies exported elsewhere remain. The app will close.") },
+            text = { Text("This erases all jobs, drafts, the Recycle bin, photos saved in JobTracker, material prices, settings, and app permissions on this phone. Copies exported elsewhere remain." +
+                (if (serverReady) " Client pages stay online, so turn off their links first if you don't want them." else "") + " The app will close.") },
             confirmButton = { TextButton(onClick = {
                 clearAllData = false
                 val cleared = runCatching {

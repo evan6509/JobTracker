@@ -41,7 +41,7 @@ import java.util.Locale
 internal val UiInk: Color @Composable get() = MaterialTheme.colorScheme.onSurface
 internal val UiCanvas: Color @Composable get() = MaterialTheme.colorScheme.background
 internal val muted: Color @Composable get() = MaterialTheme.colorScheme.onSurfaceVariant
-private val green: Color @Composable get() = MaterialTheme.colorScheme.primary
+internal val green: Color @Composable get() = MaterialTheme.colorScheme.primary
 private val amber: Color @Composable get() = Color(0xFFD5A84D)
 private fun Job.displayState(): String = if (state == Job.PLANNED) "PLANNING" else state.uppercase(Locale.US)
 
@@ -229,7 +229,7 @@ internal fun SettingsScreen(darkMode: Boolean, onDarkMode: (Boolean) -> Unit,
                 modifier = Modifier.fillMaxWidth().padding(16.dp))
         }
         Spacer(Modifier.height(20.dp))
-        Text("Website requests", color = muted, style = MaterialTheme.typography.titleSmall)
+        Text("Website", color = muted, style = MaterialTheme.typography.titleSmall)
         Spacer(Modifier.height(8.dp))
         OutlinedCard(Modifier.fillMaxWidth()) {
             OutlinedTextField(value = serverUrl, onValueChange = onServerUrl,
@@ -240,7 +240,7 @@ internal fun SettingsScreen(darkMode: Boolean, onDarkMode: (Boolean) -> Unit,
                 label = { Text("Server password") }, singleLine = true,
                 visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                supportingText = { Text("Optional. Shows estimate requests from your website. Saved automatically.") },
+                supportingText = { Text("Optional. Shows estimate requests and sends progress updates to your clients' pages. Saved automatically.") },
                 modifier = Modifier.fillMaxWidth().padding(16.dp))
         }
         Spacer(Modifier.height(20.dp))
@@ -417,7 +417,7 @@ internal fun HistoryScreen(jobs: List<Job>, modifier: Modifier, onOpen: (String)
 internal fun DetailScreen(job: Job, modifier: Modifier, onEdit: (Int) -> Unit,
     onCall: (String) -> Unit, onPhoto: (String) -> Unit, onShare: () -> Unit, onPdf: () -> Unit,
     qrSharing: Boolean, pdfSharing: Boolean,
-    onActivate: () -> Unit, onPlan: () -> Unit, onComplete: () -> Unit) {
+    onActivate: () -> Unit, onPlan: () -> Unit, onComplete: () -> Unit, progress: @Composable () -> Unit) {
     var shareSheetOpen by remember { mutableStateOf(false) }
     Column(modifier.verticalScroll(rememberScrollState()).padding(20.dp)) {
         Text(job.displayState(), color = if (job.state == Job.ACTIVE) green else muted, fontWeight = FontWeight.Bold)
@@ -437,6 +437,7 @@ internal fun DetailScreen(job: Job, modifier: Modifier, onEdit: (Int) -> Unit,
         }
         OutlinedButton(onClick = { shareSheetOpen = true }, modifier = Modifier.fillMaxWidth()) { Text("Share job") }
         Spacer(Modifier.height(20.dp))
+        progress()
         DetailSection("Clients", 0, onEdit) {
             job.clients.forEach { person ->
                 Text(person.name, fontWeight = FontWeight.SemiBold, color = UiInk)
