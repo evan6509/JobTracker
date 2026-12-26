@@ -37,43 +37,31 @@ On a job, tap **Post today's update** to write notes, set percent complete, and 
 
 **Share job → Client link** sends a permanent link for that job. Clients open it in any browser with no login and see the latest update at the top, then every earlier day. Anyone with the link can view it, so send it only to the client. The link never changes. Progress logs are not included in phone sync, QR codes, or PDFs.
 
-### Progress server
+### Server
 
-The server is `server/server.js` and the files beside it, with no dependencies (Node 18.2 or newer). It stores updates and photos under `server/data/`.
+The server is one file, `server/worker.js`. It runs on Cloudflare's free Workers plan, which stops for the day at its limits instead of charging. Records are in a D1 database (500 MB free) and photos are in KV (1 GB free). In the Cloudflare dashboard:
 
-```sh
-UPLOAD_KEY="$(openssl rand -hex 24)" PORT=8080 node server/server.js
-```
+1. Create a D1 database and a KV namespace, both named `job-tracker`.
+2. Create a Worker named `job-tracker` and replace its code with `server/worker.js`.
+3. Under **Bindings**, add the database as `DB` and the namespace as `PHOTOS`.
+4. Under **Variables and Secrets**, add `UPLOAD_KEY` as a secret: a random password of at least 16 characters.
 
-For local testing, run `server/start-local.sh`: it serves plain http on port 8080 and prints the address and upload key to enter in the app. Only the **Local** build can use an `http://` address.
+In the app, open **Settings → Client updates** and enter the Worker's `https://` address and the same upload key. The tables are created on first use. Cloudflare can restore the database to any point in the last 7 days; photos have no backup.
 
-For real clients, host it behind HTTPS (for example Caddy, or Fly.io with a volume mounted at `DATA_DIR`); the published build only sends to `https://` addresses. In the app, open **Settings → Client updates** and enter the server address and the same upload key. Back up the data folder: it is the only copy of what clients see. Run the server tests with `node --test server/server.test.js server/estimates.test.js`.
-
-### Host it on Fly.io
-
-`server/fly.toml` and `server/Dockerfile` are ready to use. With a Fly.io account and its command line tool, run these from `server/`:
-
-```sh
-fly apps create cjm-job-tracker
-fly secrets set UPLOAD_KEY=<a long random key>
-fly deploy --ha=false
-```
-
-If the app name is taken, choose another and change it in `fly.toml`. Data is on one 3 GB disk with daily snapshots kept for 14 days, so keep a single machine.
+For local testing, run `server/start-local.sh` (Node 22.13 or newer): it serves plain http on port 8080 and prints the address and upload key to enter in the app. Only the **Local** build can use an `http://` address. Run the server tests with `node --test server/worker.test.js`.
 
 ## Estimate requests from your website
 
-When a customer sends the website's free-estimate form, the progress server saves it and notifies each phone that turned notifications on. In the app, open **Estimate requests** to call the customer, start a draft job with their answers, or delete the request. The notification only names the type of project; customer details stay on the server until the app opens them.
+When a customer sends the website's free-estimate form, the server saves it and notifies each phone that turned notifications on. In the app, open **Estimate requests** to call the customer, start a draft job with their answers, or delete the request. The notification only names the type of project; customer details stay on the server until the app opens them.
 
-The app uses the server address and upload key from **Settings → Client updates**. Anyone with that key can read the requests. Add these when starting the server:
+The app uses the server address and upload key from **Settings → Client updates**. Anyone with that key can read the requests. Add these under **Variables and Secrets**. All but `SITE_ORIGIN` should be secrets:
 
 | Setting | What it is |
 | --- | --- |
 | `SITE_ORIGIN` | The website's address, such as `https://example.com`. Separate several with commas. The form is refused from anywhere else. |
 | `TURNSTILE_SECRET` | Secret key for the Cloudflare Turnstile spam check on the form. Without it there is no spam check. |
-| `CLIENT_IP_HEADER` | The header your host puts the visitor's address in, such as `fly-client-ip`. Needed behind a proxy; otherwise all visitors share one limit of 10 requests an hour. |
-| `FIREBASE_SERVICE_ACCOUNT` | Firebase service account key: a file path, or the JSON itself. Keep it secret. |
-| `GOOGLE_SERVICES` | `google-services.json` (a file path, or the JSON itself) from the same Firebase project, with an Android app added for each app ID you use (`com.cjm.jobtracker`, `com.cjm.jobtracker.local`). |
+| `FIREBASE_SERVICE_ACCOUNT` | The Firebase service account key file, pasted whole. Keep it secret. |
+| `GOOGLE_SERVICES` | `google-services.json`, pasted whole, from the same Firebase project, with an Android app added for each app ID you use (`com.cjm.jobtracker`, `com.cjm.jobtracker.local`). |
 
 Without the two Firebase settings, requests are still saved and listed, but no notifications are sent. The website form should send its answers to `https://<your server>/api/estimates`.
 

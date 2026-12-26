@@ -12,6 +12,7 @@ import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 import java.security.SecureRandom
+import java.util.zip.CRC32
 
 /** One contractor update per job per day; posting again the same day replaces it. */
 internal data class ProgressLog(
@@ -92,36 +93,46 @@ internal fun clientLink(serverUrl: String, token: String) = "${serverUrl.trim().
 
 internal class ProgressUploadException(message: String) : Exception(message)
 
-/** Sends one log to the progress server. Photos are re-encoded at phone-screen size to keep uploads small. */
+/** The same photo always gets the same name, so a retry replaces it on the server instead of adding a copy. */
+internal fun progressPhotoName(date: String, index: Int, jpeg: ByteArray): String =
+    "$date-$index-${CRC32().apply { update(jpeg) }.value.toString(16).padStart(8, '0')}.jpg"
+
+/** Sends one log to the progress server: each photo first, at phone-screen size, then the log that names them. */
 internal suspend fun uploadProgressLog(serverUrl: String, uploadKey: String, token: String, jobTitle: String, log: ProgressLog) =
     withContext(Dispatchers.IO) {
         val base = serverUrl.trim().trimEnd('/')
         if (!isServerUrl(base)) throw ProgressUploadException("Set the server address in Settings.")
         if (uploadKey.isBlank()) throw ProgressUploadException("Set the server upload key in Settings.")
         val photos = JSONArray()
-        log.photos.forEach { path ->
+        log.photos.forEachIndexed { index, path ->
             val bitmap = sampledBitmap(path) ?: throw ProgressUploadException("A photo in this log is missing.")
             val bytes = ByteArrayOutputStream().also { bitmap.compress(Bitmap.CompressFormat.JPEG, 80, it) }.toByteArray()
-            photos.put(Base64.encodeToString(bytes, Base64.NO_WRAP))
+            val name = progressPhotoName(log.date, index, bytes)
+            sendProgress("$base/api/jobs/$token/photos/$name", "PUT", "image/jpeg", uploadKey, bytes)
+            photos.put(name)
         }
         val body = JSONObject().put("jobTitle", jobTitle)
             .put("log", JSONObject().put("date", log.date).put("percent", log.percent).put("notes", log.notes).put("photos", photos))
             .toString().toByteArray(Charsets.UTF_8)
-        val connection = (URL("$base/api/jobs/$token/logs").openConnection() as HttpURLConnection).apply {
-            requestMethod = "POST"
-            doOutput = true
-            connectTimeout = 15_000
-            readTimeout = 60_000
-            setFixedLengthStreamingMode(body.size)
-            setRequestProperty("Content-Type", "application/json")
-            setRequestProperty("X-Upload-Key", uploadKey)
-        }
-        try {
-            connection.outputStream.use { it.write(body) }
-            when (val code = connection.responseCode) {
-                200 -> Unit
-                401 -> throw ProgressUploadException("The server rejected the upload key. Check it in Settings.")
-                else -> throw ProgressUploadException("The server couldn't save this update (error $code).")
-            }
-        } finally { connection.disconnect() }
+        sendProgress("$base/api/jobs/$token/logs", "POST", "application/json", uploadKey, body)
     }
+
+private fun sendProgress(url: String, method: String, type: String, uploadKey: String, body: ByteArray) {
+    val connection = (URL(url).openConnection() as HttpURLConnection).apply {
+        requestMethod = method
+        doOutput = true
+        connectTimeout = 15_000
+        readTimeout = 60_000
+        setFixedLengthStreamingMode(body.size)
+        setRequestProperty("Content-Type", type)
+        setRequestProperty("X-Upload-Key", uploadKey)
+    }
+    try {
+        connection.outputStream.use { it.write(body) }
+        when (val code = connection.responseCode) {
+            200 -> Unit
+            401 -> throw ProgressUploadException("The server rejected the upload key. Check it in Settings.")
+            else -> throw ProgressUploadException("The server couldn't save this update (error $code).")
+        }
+    } finally { connection.disconnect() }
+}

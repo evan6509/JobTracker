@@ -34,6 +34,13 @@ class ProgressStoreTest {
     }
 
     @Test
+    fun photoNamesMatchTheServerAndStayTheSame() {
+        val name = progressPhotoName("2026-12-13", 3, byteArrayOf(1, 2, 3))
+        assertEquals("2026-12-13-3-55bc801d.jpg", name)
+        assertNotEquals(name, progressPhotoName("2026-12-13", 3, byteArrayOf(1, 2, 4)))
+    }
+
+    @Test
     fun linkTokenIsPermanentPerJob() {
         val token = store.token("job")
         assertTrue(token.matches(Regex("[A-Za-z0-9_-]{22}")))
