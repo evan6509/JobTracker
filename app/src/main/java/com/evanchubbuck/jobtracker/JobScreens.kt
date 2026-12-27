@@ -36,13 +36,13 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.sp
+import com.evanchubbuck.jobtracker.ui.theme.LocalLook
 import java.util.Locale
 
 internal val UiInk: Color @Composable get() = MaterialTheme.colorScheme.onSurface
-internal val UiCanvas: Color @Composable get() = MaterialTheme.colorScheme.background
 internal val muted: Color @Composable get() = MaterialTheme.colorScheme.onSurfaceVariant
 internal val green: Color @Composable get() = MaterialTheme.colorScheme.primary
-private val amber: Color @Composable get() = Color(0xFFD5A84D)
+private val amber: Color @Composable get() = Color(0xFFE3BC66)
 private fun Job.displayState(): String = if (state == Job.PLANNED) "PLANNING" else state.uppercase(Locale.US)
 
 @Composable
@@ -63,14 +63,14 @@ internal fun HomeScreen(jobs: List<Job>, draftCount: Int, modifier: Modifier, on
         Text("Your jobs", color = UiInk, style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(16.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Button(onClick = onNew, modifier = Modifier.weight(1f)) { Text("New job") }
-            OutlinedButton(onClick = onDrafts, modifier = Modifier.weight(1f)) { Text("Drafts ($draftCount)") }
+            MainButton(onClick = onNew, modifier = Modifier.weight(1f)) { Text("New job") }
+            GlassButton(onClick = onDrafts, modifier = Modifier.weight(1f)) { Text("Drafts ($draftCount)") }
         }
         // Shown once a server is set up, because requests come from it.
-        if (requestCount != null) OutlinedButton(onClick = onRequests, modifier = Modifier.fillMaxWidth().padding(top = 10.dp)) {
+        if (requestCount != null) GlassButton(onClick = onRequests, modifier = Modifier.fillMaxWidth().padding(top = 10.dp)) {
             Text("Estimate requests ($requestCount)")
         }
-        OutlinedButton(onClick = onTools, modifier = Modifier.fillMaxWidth().padding(top = 10.dp)) {
+        GlassButton(onClick = onTools, modifier = Modifier.fillMaxWidth().padding(top = 10.dp)) {
             ToolPicture(R.drawable.tool_toolbox, 24.dp)
             Text("Tools ($toolTotal)", modifier = Modifier.padding(start = 8.dp))
         }
@@ -98,13 +98,12 @@ internal fun HomeScreen(jobs: List<Job>, draftCount: Int, modifier: Modifier, on
                     val currentLast by rememberUpdatedState(visible.lastIndex)
                     val reorder by rememberUpdatedState(onReorder)
                     val border = if (job.state == Job.ACTIVE) green
-                        else if (UiCanvas.luminance() > 0.5f) Color(0xFF805800) else amber
-                    val shape = RoundedCornerShape(16.dp)
+                        else if (LocalLook.current.dark) amber else Color(0xFF6B4900)
                     SwipeDeleteContainer("Delete job", instantDeleteOnLongSwipe,
                         onDelete = { onDeleteJob(job.id) },
                         onDeleteImmediately = { onDeleteJobImmediately(job.id) },
                         onMoveToTop = if (index > 0) ({ reorder(currentIndex, 0) }) else null) {
-                        Card(Modifier.fillMaxWidth().border(1.dp, border.copy(alpha = 0.7f), shape)
+                        GlassCard(Modifier.fillMaxWidth()
                             .graphicsLayer { translationY = drag }
                             .pointerInput(job.id) {
                                 detectDragGesturesAfterLongPress(onDragEnd = { drag = 0f }, onDragCancel = { drag = 0f }) { change, amount ->
@@ -114,8 +113,7 @@ internal fun HomeScreen(jobs: List<Job>, draftCount: Int, modifier: Modifier, on
                                     if (drag > threshold && currentIndex < currentLast) { reorder(currentIndex, currentIndex + 1); drag = 0f }
                                     else if (drag < -threshold && currentIndex > 0) { reorder(currentIndex, currentIndex - 1); drag = 0f }
                                 }
-                            }.clickable { onOpen(job.id) },
-                            shape = shape, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                            }.clip(GlassShape).clickable { onOpen(job.id) }, edge = border.copy(alpha = 0.7f)) {
                             Column(Modifier.padding(18.dp)) {
                                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                                     Surface(shape = RoundedCornerShape(50), color = border.copy(alpha = 0.14f)) {
@@ -162,7 +160,7 @@ internal fun HomeScreen(jobs: List<Job>, draftCount: Int, modifier: Modifier, on
                                     Text("View details  ›", color = green, style = MaterialTheme.typography.labelLarge,
                                         fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                                     if (job.address.isNotBlank()) {
-                                        OutlinedButton(onClick = { onNavigate(job.address) },
+                                        GlassButton(onClick = { onNavigate(job.address) },
                                             contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp)) {
                                             Icon(painterResource(R.drawable.ic_navigation), contentDescription = null,
                                                 modifier = Modifier.size(18.dp))
@@ -179,8 +177,8 @@ internal fun HomeScreen(jobs: List<Job>, draftCount: Int, modifier: Modifier, on
         }
         Spacer(Modifier.height(12.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            OutlinedButton(onClick = onScan, modifier = Modifier.weight(1f)) { Text("Scan job QR") }
-            OutlinedButton(onClick = onSync, modifier = Modifier.weight(1f)) { Text("Sync phones") }
+            GlassButton(onClick = onScan, modifier = Modifier.weight(1f)) { Text("Scan job QR") }
+            GlassButton(onClick = onSync, modifier = Modifier.weight(1f)) { Text("Sync phones") }
         }
     }
 }
@@ -191,7 +189,7 @@ internal fun DraftsScreen(drafts: List<Job>, modifier: Modifier, onNew: () -> Un
     instantDeleteOnLongSwipe: Boolean) {
     Column(modifier.padding(20.dp)) {
         PageTitle("Drafts", "Save up to three unfinished jobs.")
-        Button(onClick = onNew, enabled = drafts.size < 3, modifier = Modifier.fillMaxWidth()) {
+        MainButton(onClick = onNew, enabled = drafts.size < 3, modifier = Modifier.fillMaxWidth()) {
             Text("New draft")
         }
         Spacer(Modifier.height(12.dp))
@@ -200,7 +198,7 @@ internal fun DraftsScreen(drafts: List<Job>, modifier: Modifier, onNew: () -> Un
             items(drafts, key = { it.id }) { draft ->
                 SwipeDeleteContainer("Delete draft", instantDeleteOnLongSwipe,
                     onDelete = { onDelete(draft.id) }, onDeleteImmediately = { onDeleteImmediately(draft.id) }) {
-                    OutlinedCard(Modifier.fillMaxWidth()) {
+                    GlassCard(Modifier.fillMaxWidth()) {
                         Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f).clickable { onOpen(draft.id) }.padding(4.dp)) {
                                 Text(draft.label, color = UiInk, fontWeight = FontWeight.SemiBold)
@@ -227,7 +225,7 @@ internal fun SettingsScreen(appearance: Appearance, onAppearance: (Appearance) -
         PageTitle("Settings", "")
         Text("Company", color = muted, style = MaterialTheme.typography.titleSmall)
         Spacer(Modifier.height(8.dp))
-        OutlinedCard(Modifier.fillMaxWidth()) {
+        GlassCard(Modifier.fillMaxWidth()) {
             OutlinedTextField(value = companyName, onValueChange = onCompanyName,
                 label = { Text("Company name") }, singleLine = true,
                 supportingText = { Text("Shown on exported PDFs. Saved automatically.") },
@@ -236,7 +234,7 @@ internal fun SettingsScreen(appearance: Appearance, onAppearance: (Appearance) -
         Spacer(Modifier.height(20.dp))
         Text("Website", color = muted, style = MaterialTheme.typography.titleSmall)
         Spacer(Modifier.height(8.dp))
-        OutlinedCard(Modifier.fillMaxWidth()) {
+        GlassCard(Modifier.fillMaxWidth()) {
             OutlinedTextField(value = serverUrl, onValueChange = onServerUrl,
                 label = { Text("Server address") }, singleLine = true, placeholder = { Text("https://requests.example.com") },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
@@ -251,18 +249,13 @@ internal fun SettingsScreen(appearance: Appearance, onAppearance: (Appearance) -
         Spacer(Modifier.height(20.dp))
         Text("Appearance", color = muted, style = MaterialTheme.typography.titleSmall)
         Spacer(Modifier.height(8.dp))
-        OutlinedCard(Modifier.fillMaxWidth()) {
-            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(16.dp)) {
-                Appearance.entries.forEachIndexed { index, choice ->
-                    SegmentedButton(selected = appearance == choice, onClick = { onAppearance(choice) },
-                        shape = SegmentedButtonDefaults.itemShape(index, Appearance.entries.size)) { Text(choice.label) }
-                }
-            }
+        GlassCard(Modifier.fillMaxWidth()) {
+            AppearancePicker(appearance, onAppearance, androidx.compose.foundation.isSystemInDarkTheme())
         }
         Spacer(Modifier.height(20.dp))
         Text("Share job", color = muted, style = MaterialTheme.typography.titleSmall)
         Spacer(Modifier.height(8.dp))
-        OutlinedCard(Modifier.fillMaxWidth()) {
+        GlassCard(Modifier.fillMaxWidth()) {
             Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("QR code", color = UiInk, style = MaterialTheme.typography.titleMedium,
                     modifier = Modifier.weight(1f))
@@ -279,7 +272,7 @@ internal fun SettingsScreen(appearance: Appearance, onAppearance: (Appearance) -
         Spacer(Modifier.height(20.dp))
         Text("Swipe to delete", color = muted, style = MaterialTheme.typography.titleSmall)
         Spacer(Modifier.height(8.dp))
-        OutlinedCard(Modifier.fillMaxWidth()) {
+        GlassCard(Modifier.fillMaxWidth()) {
             Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text("Skip confirmation for long swipes", color = UiInk, style = MaterialTheme.typography.titleMedium)
@@ -292,7 +285,7 @@ internal fun SettingsScreen(appearance: Appearance, onAppearance: (Appearance) -
         Spacer(Modifier.height(20.dp))
         Text("About", color = muted, style = MaterialTheme.typography.titleSmall)
         Spacer(Modifier.height(8.dp))
-        OutlinedCard(Modifier.fillMaxWidth()) {
+        GlassCard(Modifier.fillMaxWidth()) {
             Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("App version", color = UiInk, style = MaterialTheme.typography.titleMedium,
                     modifier = Modifier.weight(1f))
@@ -338,7 +331,7 @@ internal fun SyncScreen(sync: WifiDirectSync, jobs: List<Job>, drafts: List<Job>
         Spacer(Modifier.height(12.dp))
         if (!permissionGranted) {
             Text("Allow nearby and local network access to connect the phones. On older Android versions, this uses Location permission.", color = UiInk)
-            Button(onClick = onPermission, modifier = Modifier.fillMaxWidth()) { Text("Allow nearby access") }
+            MainButton(onClick = onPermission, modifier = Modifier.fillMaxWidth()) { Text("Allow nearby access") }
         } else {
             Text(sync.status, color = UiInk)
             Spacer(Modifier.height(12.dp))
@@ -346,16 +339,16 @@ internal fun SyncScreen(sync: WifiDirectSync, jobs: List<Job>, drafts: List<Job>
                 Text(sync.code.orEmpty(), color = UiInk, style = MaterialTheme.typography.displayMedium, fontWeight = FontWeight.Bold)
                 Text("Confirm only if this code matches on the other phone.", color = muted)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = sync::confirm) { Text("Codes match") }
-                    OutlinedButton(onClick = sync::cancelTransfer) { Text("Cancel") }
+                    MainButton(onClick = sync::confirm) { Text("Codes match") }
+                    GlassButton(onClick = sync::cancelTransfer) { Text("Cancel") }
                 }
             } else if (sync.result == null && !sync.busy) {
-                OutlinedButton(onClick = sync::discover, modifier = Modifier.fillMaxWidth()) { Text("Search again") }
+                GlassButton(onClick = sync::discover, modifier = Modifier.fillMaxWidth()) { Text("Search again") }
                 Spacer(Modifier.height(8.dp))
                 Text("Nearby phones", color = UiInk, fontWeight = FontWeight.Bold)
                 if (sync.peers.isEmpty()) Text("No phones found yet. Open Sync phones on the other phone, turn on Wi-Fi and Location, then search again.", color = muted)
                 sync.peers.forEach { peer ->
-                    OutlinedButton(onClick = { sync.connect(peer) }, modifier = Modifier.fillMaxWidth()) {
+                    GlassButton(onClick = { sync.connect(peer) }, modifier = Modifier.fillMaxWidth()) {
                         Text(peer.deviceName.ifBlank { "Nearby phone" })
                     }
                 }
@@ -368,7 +361,7 @@ internal fun SyncScreen(sync: WifiDirectSync, jobs: List<Job>, drafts: List<Job>
 @Composable
 private fun SyncChoiceCard(job: Job, draft: Boolean, sync: WifiDirectSync, expanded: Boolean, onExpand: () -> Unit) {
     val selected = sync.selection.categories(job.id, draft)
-    OutlinedCard(Modifier.fillMaxWidth()) {
+    GlassCard(Modifier.fillMaxWidth()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             Checkbox(checked = selected.isNotEmpty(), onCheckedChange = { sync.choose(job.id, draft, it) }, enabled = !sync.busy)
             Text(job.label, modifier = Modifier.weight(1f).clickable(onClick = onExpand), color = UiInk)
@@ -396,14 +389,14 @@ internal fun HistoryScreen(jobs: List<Job>, modifier: Modifier, onOpen: (String)
         if (jobs.isEmpty()) Text("No completed jobs yet.", color = muted)
         LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             items(jobs.sortedByDescending { it.updatedAt }, key = { it.id }) { job ->
-                OutlinedCard(Modifier.fillMaxWidth().clickable { onOpen(job.id) }) {
+                GlassCard(Modifier.fillMaxWidth().clickable { onOpen(job.id) }) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(job.label, color = UiInk, fontWeight = FontWeight.Bold)
                         if (job.address.isNotBlank()) Text(job.address, color = muted)
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                             Text("View details  ›", color = green, style = MaterialTheme.typography.labelLarge,
                                 fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                            if (job.address.isNotBlank()) OutlinedButton(onClick = { onNavigate(job.address) },
+                            if (job.address.isNotBlank()) GlassButton(onClick = { onNavigate(job.address) },
                                 contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp)) {
                                 Icon(painterResource(R.drawable.ic_navigation), contentDescription = null,
                                     modifier = Modifier.size(18.dp))
@@ -432,17 +425,17 @@ internal fun DetailScreen(job: Job, modifier: Modifier, onEdit: (Int) -> Unit,
         when (job.state) {
             Job.ACTIVE, Job.PLANNED -> Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (job.state == Job.ACTIVE) {
-                    OutlinedButton(onClick = onPlan, modifier = Modifier.weight(1f)) { Text("Move to Planning") }
+                    GlassButton(onClick = onPlan, modifier = Modifier.weight(1f)) { Text("Move to Planning") }
                 } else {
-                    Button(onClick = onActivate, modifier = Modifier.weight(1f)) { Text("Activate") }
+                    MainButton(onClick = onActivate, modifier = Modifier.weight(1f)) { Text("Activate") }
                 }
-                OutlinedButton(onClick = onComplete, modifier = Modifier.weight(1f)) { Text("Mark completed") }
+                GlassButton(onClick = onComplete, modifier = Modifier.weight(1f)) { Text("Mark completed") }
             }
-            Job.COMPLETED -> OutlinedButton(onClick = onPlan, modifier = Modifier.fillMaxWidth()) {
+            Job.COMPLETED -> GlassButton(onClick = onPlan, modifier = Modifier.fillMaxWidth()) {
                 Text("Restore to Planning")
             }
         }
-        OutlinedButton(onClick = { shareSheetOpen = true }, modifier = Modifier.fillMaxWidth()) { Text("Share job") }
+        GlassButton(onClick = { shareSheetOpen = true }, modifier = Modifier.fillMaxWidth()) { Text("Share job") }
         Spacer(Modifier.height(20.dp))
         progress()
         DetailSection("Clients", 0, onEdit) {
@@ -504,7 +497,7 @@ internal fun DetailScreen(job: Job, modifier: Modifier, onEdit: (Int) -> Unit,
                 Text("Choose how to share this job.", color = muted)
                 Spacer(Modifier.height(20.dp))
                 if (qrSharing) {
-                    OutlinedCard(Modifier.fillMaxWidth().clickable { shareSheetOpen = false; onShare() }) {
+                    GlassCard(Modifier.fillMaxWidth().clickable { shareSheetOpen = false; onShare() }) {
                         Column(Modifier.padding(18.dp)) {
                             Text("QR code", color = UiInk, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                             Text("Show a code another phone can scan.", color = muted)
@@ -513,7 +506,7 @@ internal fun DetailScreen(job: Job, modifier: Modifier, onEdit: (Int) -> Unit,
                     Spacer(Modifier.height(10.dp))
                 }
                 if (pdfSharing) {
-                    OutlinedCard(Modifier.fillMaxWidth().clickable { shareSheetOpen = false; onPdf() }) {
+                    GlassCard(Modifier.fillMaxWidth().clickable { shareSheetOpen = false; onPdf() }) {
                         Column(Modifier.padding(18.dp)) {
                             Text("PDF", color = UiInk, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                             Text("Choose details to include, then preview the PDF.", color = muted)
@@ -529,7 +522,7 @@ internal fun DetailScreen(job: Job, modifier: Modifier, onEdit: (Int) -> Unit,
 @Composable
 private fun DetailSection(title: String, step: Int, onEdit: (Int) -> Unit,
     bottomPadding: Dp = 16.dp, content: @Composable () -> Unit) {
-    Card(Modifier.fillMaxWidth().padding(bottom = 12.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+    GlassCard(Modifier.fillMaxWidth().padding(bottom = 12.dp)) {
         Column(Modifier.padding(start = 16.dp, top = 0.dp, end = 16.dp, bottom = bottomPadding)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text(title, color = UiInk, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
@@ -603,8 +596,8 @@ internal fun PreviewScreen(job: Job, duplicate: Boolean, modifier: Modifier, onC
         ReviewText("External contractors", job.workers.joinToString { "${it.name}: ${it.work}${if (it.phone.isBlank()) "" else " · ${displayPhone(it.phone)}"}" })
         Text("Photos are not included. This will be a planned job and will not change your active job.", color = muted)
         Spacer(Modifier.height(18.dp))
-        Button(onClick = onImport, modifier = Modifier.fillMaxWidth()) { Text(if (duplicate) "Import another copy" else "Import as planned") }
-        OutlinedButton(onClick = onCancel, modifier = Modifier.fillMaxWidth()) { Text("Cancel") }
+        MainButton(onClick = onImport, modifier = Modifier.fillMaxWidth()) { Text(if (duplicate) "Import another copy" else "Import as planned") }
+        GlassButton(onClick = onCancel, modifier = Modifier.fillMaxWidth()) { Text("Cancel") }
     }
 }
 

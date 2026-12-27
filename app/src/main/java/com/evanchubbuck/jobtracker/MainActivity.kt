@@ -23,6 +23,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -43,6 +44,8 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.repeatOnLifecycle
+import com.evanchubbuck.jobtracker.ui.theme.LocalLook
+import com.evanchubbuck.jobtracker.ui.theme.backdrop
 import com.evanchubbuck.jobtracker.ui.theme.JobTrackerTheme
 import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanOptions
@@ -64,24 +67,24 @@ class MainActivity : ComponentActivity() {
         addOnNewIntentListener { if (it.getBooleanExtra(EstimateAlerts.OPEN_REQUESTS, false)) openRequests = true }
         val prefs = getSharedPreferences("job_tracker_settings", MODE_PRIVATE)
         val initialAppearance = Appearance.load(prefs)
-        val initialDarkMode = initialAppearance.isDark(phoneIsDark())
+        val initialDarkMode = initialAppearance.look(phoneIsDark()).dark
         enableEdgeToEdge(
-            statusBarStyle = if (initialDarkMode) SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
-                else SystemBarStyle.dark(Color.TRANSPARENT),
+            statusBarStyle = if (initialDarkMode) SystemBarStyle.dark(Color.TRANSPARENT)
+                else SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT),
             navigationBarStyle = if (initialDarkMode) SystemBarStyle.dark(Color.TRANSPARENT)
                 else SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
         )
         setContent {
             var appearance by remember { mutableStateOf(initialAppearance) }
-            val darkMode = appearance.isDark(androidx.compose.foundation.isSystemInDarkTheme())
+            val look = appearance.look(androidx.compose.foundation.isSystemInDarkTheme())
             SideEffect {
                 WindowCompat.getInsetsController(window, window.decorView).apply {
-                    isAppearanceLightStatusBars = darkMode
-                    isAppearanceLightNavigationBars = !darkMode
+                    isAppearanceLightStatusBars = !look.dark
+                    isAppearanceLightNavigationBars = !look.dark
                 }
             }
             PhoneTimeFormat {
-                JobTrackerTheme(darkTheme = darkMode) {
+                JobTrackerTheme(look = look) {
                     JobTrackerApp(appearance) { choice -> appearance = choice; choice.save(prefs) }
                 }
             }
@@ -733,13 +736,18 @@ class MainActivity : ComponentActivity() {
         }
 
         BackHandler(screen != "home") { back() }
-        Scaffold(containerColor = UiCanvas, snackbarHost = { SnackbarHost(updateSnackbar) }, topBar = {
-            Surface(color = UiInk) {
+        Scaffold(modifier = Modifier.backdrop(LocalLook.current), containerColor = androidx.compose.ui.graphics.Color.Transparent, snackbarHost = {
+            SnackbarHost(updateSnackbar) {
+                Snackbar(it, shape = RoundedCornerShape(24.dp), containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
+                    contentColor = UiInk, actionColor = green, dismissActionContentColor = muted)
+            }
+        }, topBar = {
+            Surface(color = androidx.compose.ui.graphics.Color.Transparent, contentColor = UiInk) {
                 Row(Modifier.fillMaxWidth().statusBarsPadding().height(52.dp).padding(horizontal = 12.dp),
                     verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                     if (screen == "home") {
                         Box {
-                            val menuColor = UiCanvas
+                            val menuColor = UiInk
                             val menuInteraction = remember { MutableInteractionSource() }
                             Box(
                                 modifier = Modifier.size(48.dp).clip(CircleShape)
@@ -785,31 +793,31 @@ class MainActivity : ComponentActivity() {
                                 })
                             }
                         }
-                        Text(stringResource(R.string.app_name), color = UiCanvas, style = MaterialTheme.typography.titleMedium,
+                        Text(stringResource(R.string.app_name), color = UiInk, style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 8.dp))
                         Spacer(Modifier.weight(1f))
                         IconButton(onClick = { screen = "history" }) {
-                            Icon(painterResource(R.drawable.ic_history), contentDescription = "History", tint = UiCanvas)
+                            Icon(painterResource(R.drawable.ic_history), contentDescription = "History", tint = UiInk)
                         }
                     } else if (screen == "editor") {
                         IconButton(onClick = { back() }) {
-                            Icon(painterResource(R.drawable.ic_arrow_back), contentDescription = "Back", tint = UiCanvas)
+                            Icon(painterResource(R.drawable.ic_arrow_back), contentDescription = "Back", tint = UiInk)
                         }
-                        Text(if (editingId.isBlank()) "Create job" else "Edit job", color = UiCanvas,
+                        Text(if (editingId.isBlank()) "Create job" else "Edit job", color = UiInk,
                             style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
                             modifier = Modifier.weight(1f))
                         TextButton(onClick = { closeEditor() }) {
-                            Text(if (editingId.isBlank()) "Save & exit" else "Close", color = UiCanvas)
+                            Text(if (editingId.isBlank()) "Save & exit" else "Close", color = UiInk)
                         }
                     } else {
-                        TextButton(onClick = { back() }) { Text("‹ Back", color = UiCanvas) }
+                        TextButton(onClick = { back() }) { Text("‹ Back", color = UiInk) }
                         Spacer(Modifier.weight(1f))
                         if (screen == "detail") {
                             val job = jobs.firstOrNull { it.id == selectedId }
                             if (job != null && calendarRange(job) != null) {
                                 IconButton(onClick = { calendar(job) }) {
                                     Icon(painterResource(R.drawable.ic_calendar_add),
-                                        contentDescription = "Add to calendar", tint = UiCanvas)
+                                        contentDescription = "Add to calendar", tint = UiInk)
                                 }
                             }
                         }

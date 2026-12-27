@@ -36,7 +36,7 @@ class HistoryUiTest {
         ActivityScenario.launch(ComponentActivity::class.java).use { scenario ->
             scenario.onActivity { activity -> activity.setContent {
                 JobTrackerTheme(darkTheme = dark) {
-                    Surface(color = UiCanvas) {
+                    Surface(color = androidx.compose.material3.MaterialTheme.colorScheme.background) {
                         HistoryScreen(listOf(job), Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding(),
                             onOpen = { opened.set(it) }, onNavigate = { navigated.set(it) })
                     }

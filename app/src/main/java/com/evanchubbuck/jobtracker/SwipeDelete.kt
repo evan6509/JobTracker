@@ -9,6 +9,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
@@ -40,9 +42,12 @@ internal fun SwipeDeleteContainer(
     val moveToTop by rememberUpdatedState(onMoveToTop)
     Box(Modifier.fillMaxWidth().onSizeChanged { width = it.width.toFloat().coerceAtLeast(1f) }) {
         val moving = offset > 0f
-        Box(Modifier.matchParentSize()
-            .background(if (moving) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.errorContainer,
-                RoundedCornerShape(16.dp)).padding(horizontal = 24.dp),
+        // Only the uncovered strip is drawn, because the card on top is see-through.
+        Box(Modifier.matchParentSize().drawWithContent {
+                if (offset > 0f) clipRect(right = offset) { this@drawWithContent.drawContent() }
+                else if (offset < 0f) clipRect(left = size.width + offset) { this@drawWithContent.drawContent() }
+            }.background(if (moving) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.errorContainer,
+                GlassShape).padding(horizontal = 24.dp),
             contentAlignment = if (moving) Alignment.CenterStart else Alignment.CenterEnd) {
             val label = if (moving) "Move to top" else when (deleteSwipeAction(-offset / width, skipConfirmation)) {
                 DeleteSwipeAction.DELETE -> "Release to delete now"

@@ -169,6 +169,38 @@ class ToolScreensTest {
     }
 
     @Test
+    fun themesCanBePickedAndAreRemembered() {
+        val tools = ToolStore(compose.activity)
+        val data = tools.load()
+        fun tool(id: String, name: String, note: String, place: String) = Tool(id, name, note, ToolArt.guess(name).key, listOf(ToolStop(place, place, 1)))
+        tools.save(data.copy(tools = listOf(tool("1", "Cordless drill", "DeWalt 20V", "house"), tool("2", "Step ladder", "8 ft", "house"),
+            tool("3", "Hammer", "Framing", "storage"), tool("4", "Level", "4 ft", "truck"))))
+        compose.activityRule.scenario.recreate()
+        for (choice in Appearance.entries.drop(1)) {
+            compose.onNodeWithContentDescription("Open menu").performClick()
+            compose.onNodeWithText("Settings").performClick()
+            compose.onNodeWithText(choice.label).performScrollTo().performClick()
+            compose.onNodeWithText(choice.label).assertIsSelected()
+            if (choice == Appearance.OCEAN) shot("look_settings")
+            assertEquals(choice, Appearance.load(compose.activity.getSharedPreferences("job_tracker_settings", android.content.Context.MODE_PRIVATE)))
+            compose.onNodeWithText("\u2039 Back").performClick()
+            shot("look_home_${choice.name}")
+            compose.onNodeWithText("Tools (4)").performClick()
+            shot("look_tools_${choice.name}")
+            compose.onNodeWithText("\u2039 Back").performClick()
+            if (choice == Appearance.OCEAN || choice == Appearance.DARK) {
+                compose.onNodeWithText("New job").performClick()
+                shot("look_editor_${choice.name}")
+                compose.onNodeWithText("Save & exit").performClick()
+                compose.onNodeWithText("\u2039 Back").performClick()
+                compose.onNodeWithText("Miller deck").performClick()
+                shot("look_job_${choice.name}")
+                compose.onNodeWithText("\u2039 Back").performClick()
+            }
+        }
+    }
+
+    @Test
     fun editingAsksBeforeLosingChangesAndPlacesCanBeAdded() {
         compose.onNodeWithText("Tools (0)").performClick()
         add("Hammer")

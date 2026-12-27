@@ -67,3 +67,7 @@ Suggestions are limited to your current country, using the mobile network’s co
 Common street abbreviations, directions, and US highway names are recognized. If a numbered lookup finds nothing, the app tries the street separately and keeps your entered number with an unconfirmed label.
 
 Address lookup requires internet. Search text is sent to the phone’s address service and/or Photon; when location is allowed, Photon also receives approximate coordinates to prioritize nearby results. Suggestions wait briefly until typing pauses, and repeated searches are cached. Coverage varies, and the public service may be unavailable or limit requests. No Google Maps key or billing account is required. Saved jobs and phone-to-phone sync still work offline.
+
+## Look and color themes
+
+Settings has Automatic, Light, Dark, and five color themes. Colors live in `ui/theme/Look.kt`; `LookTest` fails if any text becomes hard to read. Use `GlassCard`, `MainButton`, and `GlassButton` from `Glass.kt` instead of the Material versions.

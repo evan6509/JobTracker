@@ -196,7 +196,7 @@ private fun sendProgress(url: String, method: String, type: String, serverKey: S
             200 -> connection.inputStream.bufferedReader().use { it.readText() }
             401 -> throw ProgressUploadException("The server rejected the password. Check it in Settings.")
             413 -> throw ProgressUploadException("A photo or video in this update is too big for the server. Remove it or use a shorter video.")
-            507 -> throw ProgressUploadException("The server is full, so this update wasn't sent. It's still saved on this phone. Remove videos from old updates, then try again.")
+            507 -> throw ProgressUploadException("The server is full, so this update wasn't sent. It's still saved on this phone. Delete an old job on your requests page to make room, then try again.")
             else -> throw ProgressUploadException("The server couldn't do that (error $code).")
         }
     } finally { connection.disconnect() }

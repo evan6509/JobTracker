@@ -26,7 +26,7 @@ internal fun RecycleBinScreen(entries: List<RecycledJob>, modifier: Modifier,
             else TextButton(onClick = { emptying = true }) { Text("Empty bin", color = MaterialTheme.colorScheme.error) }
         }
         items(entries.sortedByDescending { it.deletedAt }, key = { it.id }) { entry ->
-            OutlinedCard(Modifier.fillMaxWidth()) {
+            GlassCard(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp)) {
                     Text(entry.job.label, color = UiInk, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                     Text("${if (entry.draft) "Draft" else "Job"} · Deleted ${DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(entry.deletedAt))}",
@@ -34,7 +34,7 @@ internal fun RecycleBinScreen(entries: List<RecycledJob>, modifier: Modifier,
                     if (entry.job.address.isNotBlank()) Text(entry.job.address, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Spacer(Modifier.height(8.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(onClick = { onRestore(entry.id) }) { Text("Restore") }
+                        GlassButton(onClick = { onRestore(entry.id) }) { Text("Restore") }
                         TextButton(onClick = { deletingId = entry.id }) { Text("Delete forever", color = MaterialTheme.colorScheme.error) }
                     }
                 }

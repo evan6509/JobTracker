@@ -69,7 +69,7 @@ class JobEditorUiTest {
                 var step by remember { mutableIntStateOf(initialStep) }
                 PhoneTimeFormat {
                     JobTrackerTheme(darkTheme = darkTheme) {
-                        Surface(color = UiCanvas) {
+                        Surface(color = androidx.compose.material3.MaterialTheme.colorScheme.background) {
                             EditorScreen(job, step, existing, "",
                                 Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding(),
                                 onChange = { job = it; currentJob.set(it) },

@@ -34,6 +34,7 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.evanchubbuck.jobtracker.ui.theme.LocalLook
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -163,8 +164,8 @@ internal fun ToolsScreen(state: ToolsState, jobs: List<Job>, modifier: Modifier,
                 Column {
                     PageTitle("Tools", if (tools.isEmpty()) "Keep track of what's where." else "${toolCount(tools.size)} · Hold one to pick several")
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Button(onClick = onAdd, modifier = Modifier.weight(1f)) { Text("Add tool") }
-                        OutlinedButton(onClick = onPlaces, modifier = Modifier.weight(1f)) { Text("Edit places") }
+                        MainButton(onClick = onAdd, modifier = Modifier.weight(1f)) { Text("Add tool") }
+                        GlassButton(onClick = onPlaces, modifier = Modifier.weight(1f)) { Text("Edit places") }
                     }
                     ToolSearch(search) { search = it }
                 }
@@ -175,7 +176,7 @@ internal fun ToolsScreen(state: ToolsState, jobs: List<Job>, modifier: Modifier,
             }.filter { (place, found) -> found.isNotEmpty() || (query.isBlank() && state.data.places.any { it.id == place.id }) }
             if (groups.isEmpty()) item(key = "none") { Text("No tools match “$query”.", color = muted) }
             items(groups, key = { it.first.id }) { (place, found) ->
-                Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                GlassCard(Modifier.fillMaxWidth()) {
                     Row(Modifier.fillMaxWidth()
                         .clickable(enabled = selection.isNotEmpty() && found.isNotEmpty(), onClickLabel = "Select all here") { toggle(found.map { it.id }.toSet()) }
                         .padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -192,7 +193,7 @@ internal fun ToolsScreen(state: ToolsState, jobs: List<Job>, modifier: Modifier,
                         HorizontalDivider(Modifier.padding(horizontal = 14.dp), color = muted.copy(alpha = 0.2f))
                         ToolRow(state, tool, Modifier.combinedClickable(onLongClickLabel = "Select", onLongClick = { toggle(setOf(tool.id)) },
                             onClick = { if (selection.isEmpty()) onOpen(tool) else toggle(setOf(tool.id)) })) {
-                            if (selection.isEmpty()) FilledTonalButton(onClick = { state.moving = listOf(tool) },
+                            if (selection.isEmpty()) GlassButton(onClick = { state.moving = listOf(tool) },
                                 contentPadding = PaddingValues(horizontal = 16.dp)) { Text("Move") }
                             else Checkbox(tool.id in selection, onCheckedChange = { toggle(setOf(tool.id)) })
                         }
@@ -204,7 +205,7 @@ internal fun ToolsScreen(state: ToolsState, jobs: List<Job>, modifier: Modifier,
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("${selection.size} selected", color = UiInk, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                 TextButton(onClick = { state.selection = emptySet() }) { Text("Cancel") }
-                Button(onClick = { state.moving = tools.filter { it.id in selection } }) { Text("Move") }
+                MainButton(onClick = { state.moving = tools.filter { it.id in selection } }) { Text("Move") }
             }
         }
     }
@@ -214,7 +215,9 @@ internal fun Tool.matches(query: String) = name.contains(query, true) || descrip
 
 @Composable
 private fun ToolSearch(value: String, modifier: Modifier = Modifier, onChange: (String) -> Unit) =
-    OutlinedTextField(value, onChange, singleLine = true, label = { Text("Search tools") }, modifier = modifier.fillMaxWidth().padding(top = 8.dp),
+    OutlinedTextField(value, onChange, singleLine = true, label = { Text("Search tools") }, shape = RoundedCornerShape(18.dp),
+        colors = LocalLook.current.let { OutlinedTextFieldDefaults.colors(unfocusedContainerColor = it.glass, focusedContainerColor = it.glass, unfocusedBorderColor = it.glassEdge) },
+        modifier = modifier.fillMaxWidth().padding(top = 8.dp),
         trailingIcon = if (value.isEmpty()) null else ({ IconButton(onClick = { onChange("") }) {
             Icon(painterResource(R.drawable.ic_close), contentDescription = "Clear search", modifier = Modifier.size(20.dp))
         } }))
@@ -259,7 +262,7 @@ internal fun ToolEditScreen(state: ToolsState, jobs: List<Job>, modifier: Modifi
                 modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp),
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences))
             Text("Where it is", color = UiInk, fontWeight = FontWeight.SemiBold)
-            OutlinedCard(Modifier.fillMaxWidth().padding(vertical = 8.dp).clickable { choosingPlace = true }) {
+            GlassCard(Modifier.fillMaxWidth().padding(vertical = 8.dp).clickable { choosingPlace = true }) {
                 Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                     ToolPicture(PlaceKind.of(here.kind).image, 40.dp)
                     Text(here.name, color = UiInk, modifier = Modifier.weight(1f).padding(horizontal = 12.dp))
@@ -268,8 +271,8 @@ internal fun ToolEditScreen(state: ToolsState, jobs: List<Job>, modifier: Modifi
             }
             Text("Picture", color = UiInk, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 8.dp, bottom = 8.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedButton(onClick = onTakePhoto, modifier = Modifier.weight(1f)) { Text("Take photo") }
-                OutlinedButton(onClick = onPickPhoto, modifier = Modifier.weight(1f)) { Text("Choose photo") }
+                GlassButton(onClick = onTakePhoto, modifier = Modifier.weight(1f)) { Text("Take photo") }
+                GlassButton(onClick = onPickPhoto, modifier = Modifier.weight(1f)) { Text("Choose photo") }
             }
             Text(if (tool.photo.isBlank()) "Or use one of these:" else "Using your photo. Tap one of these to use it instead:", color = muted,
                 style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(vertical = 8.dp))
@@ -294,7 +297,7 @@ internal fun ToolEditScreen(state: ToolsState, jobs: List<Job>, modifier: Modifi
                 }
             }
         }
-        Button(onClick = { if (state.saveDraft()) onSaved() }, enabled = tool.name.isNotBlank(),
+        MainButton(onClick = { if (state.saveDraft()) onSaved() }, enabled = tool.name.isNotBlank(),
             modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp)) { Text(if (isNew) "Add tool" else "Save") }
     }
     if (choosingPlace) PlaceSheet("Where is it?", movablePlaces(state.data.places, jobs), tool.placeId,
@@ -348,10 +351,10 @@ internal fun PlacesScreen(state: ToolsState, modifier: Modifier) {
     LazyColumn(modifier, contentPadding = PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item {
             PageTitle("Places", "Your jobs are already in the list when you move a tool, so you don't need to add them here.")
-            Button(onClick = { state.editingPlace = ToolPlace(kind = PlaceKind.VEHICLE.key) }, modifier = Modifier.fillMaxWidth()) { Text("Add place") }
+            MainButton(onClick = { state.editingPlace = ToolPlace(kind = PlaceKind.VEHICLE.key) }, modifier = Modifier.fillMaxWidth()) { Text("Add place") }
         }
         items(state.data.places, key = { it.id }) { place ->
-            OutlinedCard(Modifier.fillMaxWidth().clickable { state.editingPlace = place }) {
+            GlassCard(Modifier.fillMaxWidth().clickable { state.editingPlace = place }) {
                 Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                     ToolPicture(PlaceKind.of(place.kind).image, 52.dp)
                     Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
@@ -382,7 +385,7 @@ private fun PlaceEditor(state: ToolsState, place: ToolPlace, modifier: Modifier)
                 PictureChoice(kind.image, kind.label, place.kind == kind.key) { state.editingPlace = place.copy(kind = kind.key) }
             }
         }
-        Button(onClick = { if (state.savePlace(place.copy(name = place.name.trim()))) close() }, enabled = place.name.isNotBlank(),
+        MainButton(onClick = { if (state.savePlace(place.copy(name = place.name.trim()))) close() }, enabled = place.name.isNotBlank(),
             modifier = Modifier.fillMaxWidth().padding(top = 20.dp)) { Text("Save") }
         if (exists) when {
             count > 0 -> Text("To delete this place, move its ${toolCount(count)} first.", color = muted, modifier = Modifier.padding(top = 12.dp))
@@ -397,15 +400,15 @@ private fun PlaceEditor(state: ToolsState, place: ToolPlace, modifier: Modifier)
 internal fun JobToolsSection(state: ToolsState, job: Job) {
     val here = state.toolsAt(jobPlaceId(job.id))
     if (job.state == Job.COMPLETED && here.isEmpty()) return
-    Card(Modifier.fillMaxWidth().padding(bottom = 12.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+    GlassCard(Modifier.fillMaxWidth().padding(bottom = 12.dp)) {
         Text("Tools here", color = UiInk, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium,
             modifier = Modifier.padding(start = 16.dp, top = 16.dp, end = 16.dp))
         here.forEach { tool -> ToolRow(state, tool, Modifier) {
-            FilledTonalButton(onClick = { state.moving = listOf(tool) }, contentPadding = PaddingValues(horizontal = 16.dp)) { Text("Move") }
+            GlassButton(onClick = { state.moving = listOf(tool) }, contentPadding = PaddingValues(horizontal = 16.dp)) { Text("Move") }
         } }
         Row(Modifier.padding(horizontal = 16.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            if (job.state != Job.COMPLETED) OutlinedButton(onClick = { state.sendingToJob = job.id }, modifier = Modifier.weight(1f)) { Text("Bring tools here") }
-            if (here.size > 1) OutlinedButton(onClick = { state.moving = here }, modifier = Modifier.weight(1f)) { Text("Move all") }
+            if (job.state != Job.COMPLETED) GlassButton(onClick = { state.sendingToJob = job.id }, modifier = Modifier.weight(1f)) { Text("Bring tools here") }
+            if (here.size > 1) GlassButton(onClick = { state.moving = here }, modifier = Modifier.weight(1f)) { Text("Move all") }
         }
     }
 }
@@ -459,7 +462,7 @@ private fun BringToolsSheet(state: ToolsState, jobs: List<Job>, job: Job, onDism
                 }
             }
         }
-        if (elsewhere.isNotEmpty()) Button(onClick = { onBring(elsewhere.filter { it.id in picked }) }, enabled = picked.isNotEmpty(),
+        if (elsewhere.isNotEmpty()) MainButton(onClick = { onBring(elsewhere.filter { it.id in picked }) }, enabled = picked.isNotEmpty(),
             modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp)) {
             Text(if (picked.isEmpty()) "Pick tools" else "Bring ${toolCount(picked.size)}")
         }

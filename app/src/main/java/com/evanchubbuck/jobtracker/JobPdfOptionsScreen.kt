@@ -48,7 +48,7 @@ internal fun JobPdfOptionsScreen(job: Job, options: JobPdfOptions, modifier: Mod
                 Text("Choose what to include in the PDF.", color = UiInk)
             }
             item {
-                Card(Modifier.fillMaxWidth()) {
+                GlassCard(Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(8.dp)) {
                         PdfChoice("Client names", options.clients, { onChange(options.copy(clients = it)) })
                         PdfChoice("Job site", options.site, { onChange(options.copy(site = it)) })
@@ -60,7 +60,7 @@ internal fun JobPdfOptionsScreen(job: Job, options: JobPdfOptions, modifier: Mod
             item {
                 Text("Additional details", color = UiInk, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                 Spacer(Modifier.height(8.dp))
-                Card(Modifier.fillMaxWidth()) {
+                GlassCard(Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(8.dp)) {
                         PdfChoice("Materials", options.inventory, { onChange(options.copy(inventory = it, prices = if (it) options.prices else false)) })
                         if (options.inventory) PdfChoice("Material prices", options.prices, { onChange(options.copy(prices = it)) },
@@ -80,7 +80,7 @@ internal fun JobPdfOptionsScreen(job: Job, options: JobPdfOptions, modifier: Mod
                     Text("Select photos and add captions for this PDF.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 itemsIndexed(options.photos, key = { index, photo -> "${photo.path}-$index" }) { index, photo ->
-                    Card(Modifier.fillMaxWidth()) {
+                    GlassCard(Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(12.dp)) {
                             PdfChoice("Photo ${index + 1}", photo.included, { included ->
                                 onChange(options.copy(photos = options.photos.mapIndexed { i, p -> if (i == index) p.copy(included = included) else p }))
@@ -99,8 +99,8 @@ internal fun JobPdfOptionsScreen(job: Job, options: JobPdfOptions, modifier: Mod
         }
         if (invalidPrices) Text("Check material prices in the job before including them.",
             color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 20.dp))
-        Surface(shadowElevation = 4.dp) {
-            Button(onClick = onPreview, enabled = !creating && !invalidPrices, modifier = Modifier.fillMaxWidth().padding(20.dp)) {
+        Surface(color = androidx.compose.ui.graphics.Color.Transparent) {
+            MainButton(onClick = onPreview, enabled = !creating && !invalidPrices, modifier = Modifier.fillMaxWidth().padding(20.dp)) {
                 if (creating) {
                     CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
                     Spacer(Modifier.width(10.dp))

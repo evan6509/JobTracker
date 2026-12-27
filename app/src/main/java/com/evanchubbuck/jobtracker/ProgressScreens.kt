@@ -39,14 +39,14 @@ internal fun displayLogDate(date: String): String = runCatching {
 internal fun ProgressSection(logs: List<ProgressLog>, uploading: Boolean, linkOn: Boolean, changingLink: Boolean,
                              onPost: () -> Unit, onRetry: () -> Unit, onPhoto: (String) -> Unit,
                              onSendLink: () -> Unit, onLinkOff: () -> Unit) {
-    Card(Modifier.fillMaxWidth().padding(bottom = 12.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+    GlassCard(Modifier.fillMaxWidth().padding(bottom = 12.dp)) {
         Column(Modifier.padding(16.dp)) {
             Text("Client updates", color = UiInk, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
             Spacer(Modifier.height(8.dp))
-            Button(onClick = onPost, modifier = Modifier.fillMaxWidth()) {
+            MainButton(onClick = onPost, modifier = Modifier.fillMaxWidth()) {
                 Text(if (logs.any { it.date == todayDate() }) "Edit today's update" else "Post today's update")
             }
-            OutlinedButton(onClick = onSendLink, enabled = !changingLink, modifier = Modifier.fillMaxWidth()) { Text("Send client link") }
+            GlassButton(onClick = onSendLink, enabled = !changingLink, modifier = Modifier.fillMaxWidth()) { Text("Send client link") }
             if (linkOn) TextButton(onClick = onLinkOff, enabled = !changingLink) { Text("Turn off client link") }
             when {
                 uploading -> Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp)) {
@@ -97,12 +97,12 @@ internal fun ProgressPostScreen(job: Job, date: String, notes: String, percent: 
         if (saved.isNotEmpty()) FilledTonalButton(onClick = { choosing = true }, enabled = room > 0,
             modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) { Text("Use ones saved in this job") }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 4.dp)) {
-            OutlinedButton(onClick = onTakePhoto, enabled = room > 0, modifier = Modifier.weight(1f)) { Text("Take photo") }
-            OutlinedButton(onClick = onPickPhotos, enabled = room > 0, modifier = Modifier.weight(1f)) { Text("Choose photos") }
+            GlassButton(onClick = onTakePhoto, enabled = room > 0, modifier = Modifier.weight(1f)) { Text("Take photo") }
+            GlassButton(onClick = onPickPhotos, enabled = room > 0, modifier = Modifier.weight(1f)) { Text("Choose photos") }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(bottom = 8.dp)) {
-            OutlinedButton(onClick = onRecordVideo, enabled = room > 0, modifier = Modifier.weight(1f)) { Text("Record video") }
-            OutlinedButton(onClick = onPickVideos, enabled = room > 0, modifier = Modifier.weight(1f)) { Text("Choose videos") }
+            GlassButton(onClick = onRecordVideo, enabled = room > 0, modifier = Modifier.weight(1f)) { Text("Record video") }
+            GlassButton(onClick = onPickVideos, enabled = room > 0, modifier = Modifier.weight(1f)) { Text("Choose videos") }
         }
         media.forEachIndexed { index, path ->
             Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -117,7 +117,7 @@ internal fun ProgressPostScreen(job: Job, date: String, notes: String, percent: 
         }
         if (room <= 0) Text("That's the most one update can hold.", color = muted)
         Spacer(Modifier.height(16.dp))
-        Button(onClick = onPost, enabled = savingVideos == 0, modifier = Modifier.fillMaxWidth()) { Text("Post update") }
+        MainButton(onClick = onPost, enabled = savingVideos == 0, modifier = Modifier.fillMaxWidth()) { Text("Post update") }
         Text("Your client sees this on the job's link, along with every earlier update. Posting again today replaces today's update.",
             color = muted, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp))
     }
@@ -151,7 +151,7 @@ private fun SavedMediaSheet(saved: List<String>, media: List<String>, room: Int,
                     }
                 }
             }
-            Button(onClick = { onUse(picked) }, enabled = picked.isNotEmpty(), modifier = Modifier.fillMaxWidth().padding(vertical = 16.dp)) {
+            MainButton(onClick = { onUse(picked) }, enabled = picked.isNotEmpty(), modifier = Modifier.fillMaxWidth().padding(vertical = 16.dp)) {
                 Text(if (picked.isEmpty()) "Pick photos or videos" else "Add ${picked.size}")
             }
         }

@@ -245,7 +245,7 @@ internal fun VideoEditor(videos: List<String>, saving: Int, onRecord: () -> Unit
     var removing by remember { mutableStateOf<String?>(null) }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         FilledTonalButton(onClick = onRecord, modifier = Modifier.weight(1f)) { Text("Record video") }
-        OutlinedButton(onClick = onPick, modifier = Modifier.weight(1f)) { Text("Choose videos") }
+        GlassButton(onClick = onPick, modifier = Modifier.weight(1f)) { Text("Choose videos") }
     }
     if (saving > 0) Row(verticalAlignment = Alignment.CenterVertically) {
         CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
@@ -253,7 +253,7 @@ internal fun VideoEditor(videos: List<String>, saving: Int, onRecord: () -> Unit
             modifier = Modifier.padding(start = 10.dp))
     }
     videos.forEachIndexed { index, path ->
-        Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+        GlassCard(Modifier.fillMaxWidth()) {
             Box(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
                 VideoRow(path, index + 1, { onPlay(path) }) {
                     IconButton(onClick = { removing = path }) {

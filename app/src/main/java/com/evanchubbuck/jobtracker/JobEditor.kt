@@ -33,6 +33,12 @@ import androidx.compose.ui.unit.Dp
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import java.util.Calendar
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.Constraints
+import com.evanchubbuck.jobtracker.ui.theme.LocalLook
 import java.util.Locale
 
 private val editorSections = listOf("Clients", "Job site", "Schedule", "Work details", "Materials", "External contractors", "Photos and videos", "Review")
@@ -116,9 +122,9 @@ internal fun EditorScreen(job: Job, step: Int, existing: Boolean, error: String,
 
     Column(modifier) {
         PrimaryScrollableTabRow(selectedTabIndex = visiblePage, edgePadding = 8.dp,
-            containerColor = UiCanvas, contentColor = MaterialTheme.colorScheme.primary,
+            containerColor = Color.Transparent, contentColor = MaterialTheme.colorScheme.primary,
             indicator = { EditorPageIndicator(pager, visiblePage) },
-            divider = { HorizontalDivider(color = editorMuted.copy(alpha = 0.2f)) }) {
+            divider = {}) {
             editorSections.forEachIndexed { index, title ->
                 Tab(selected = visiblePage == index, onClick = { goToSection(index) },
                     selectedContentColor = MaterialTheme.colorScheme.primary,
@@ -240,9 +246,9 @@ internal fun EditorScreen(job: Job, step: Int, existing: Boolean, error: String,
         }
         HorizontalDivider(color = editorMuted.copy(alpha = 0.2f))
         Spacer(Modifier.height(12.dp))
-        Button(onClick = { finish() },
+        MainButton(onClick = { finish() },
             enabled = step != 2 || scheduleValidationError(job) == null,
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp).heightIn(min = 52.dp), shape = RoundedCornerShape(14.dp)) {
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp).heightIn(min = 52.dp)) {
             Text(if (existing) "Done" else "Create job", fontWeight = FontWeight.SemiBold)
         }
         Spacer(Modifier.height(12.dp))
@@ -278,8 +284,9 @@ internal fun EditorScreen(job: Job, step: Int, existing: Boolean, error: String,
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun TabIndicatorScope.EditorPageIndicator(pager: PagerState, selectedTab: Int) {
-    TabRowDefaults.PrimaryIndicator(width = Dp.Unspecified,
-        modifier = Modifier.tabIndicatorLayout { measurable, constraints, positions ->
+    // A glass pill around the section name.
+    val look = LocalLook.current
+    Box(Modifier.tabIndicatorLayout { measurable, constraints, positions ->
             if (positions.isEmpty()) return@tabIndicatorLayout layout(0, 0) {}
             // Follow the finger directly instead of starting a second animation
             // after the pager settles. This also follows canceled swipes back.
@@ -289,18 +296,20 @@ private fun TabIndicatorScope.EditorPageIndicator(pager: PagerState, selectedTab
             val fraction = progress - from
             val start = positions[from]
             val end = positions[to]
-            val width = (start.contentWidth.toPx() + (end.contentWidth.toPx() - start.contentWidth.toPx()) * fraction).roundToInt()
+            val extra = 24.dp.toPx()
+            val width = (start.contentWidth.toPx() + (end.contentWidth.toPx() - start.contentWidth.toPx()) * fraction + extra).roundToInt()
             val startLeft = (start.left + (start.width - start.contentWidth) / 2).toPx()
             val endLeft = (end.left + (end.width - end.contentWidth) / 2).toPx()
-            val left = (startLeft + (endLeft - startLeft) * fraction).roundToInt()
-            val placeable = measurable.measure(constraints.copy(minWidth = width, maxWidth = width))
+            val left = (startLeft + (endLeft - startLeft) * fraction - extra / 2).roundToInt()
+            val placeable = measurable.measure(Constraints.fixed(width, 36.dp.roundToPx()))
             // The row centers the indicator's layout within the selected tab.
             // Subtract that inset so the interpolated position stays absolute.
             val rowInset = ((positions[selectedTab].width.roundToPx() - constraints.maxWidth) / 2).coerceAtLeast(0)
-            layout(constraints.maxWidth, placeable.height) {
-                placeable.placeRelative(left - rowInset, 0)
+            val height = constraints.maxHeight.takeIf { constraints.hasBoundedHeight } ?: placeable.height
+            layout(constraints.maxWidth, height) {
+                placeable.placeRelative(left - rowInset, (height - placeable.height) / 2)
             }
-        })
+        }.background(look.accent.copy(alpha = 0.04f), CircleShape).border(1.dp, look.accent.copy(alpha = 0.6f), CircleShape))
 }
 
 @Composable
@@ -317,8 +326,7 @@ private fun editorSectionSummary(job: Job, step: Int, videoCount: Int): String =
 
 @Composable
 private fun EditorCard(content: @Composable ColumnScope.() -> Unit) {
-    Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+    GlassCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp), content = content)
     }
 }
@@ -384,8 +392,7 @@ private fun StartTimeField(value: String, onChange: (String) -> Unit) {
 
 @Composable
 private fun AddEditorButton(label: String, onClick: () -> Unit) {
-    OutlinedButton(onClick = onClick, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-        shape = RoundedCornerShape(12.dp)) {
+    GlassButton(onClick = onClick, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
         Icon(painterResource(R.drawable.ic_add), contentDescription = null, modifier = Modifier.size(20.dp))
         Spacer(Modifier.width(8.dp))
         Text(label)
@@ -433,8 +440,7 @@ private fun DateField(label: String, value: String, zone: String, onChange: (Str
     optional: Boolean = false, enabled: Boolean = true, minDate: String? = null) {
     val focus = LocalFocusManager.current
     var showPicker by rememberSaveable { mutableStateOf(false) }
-    Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+    GlassCard(Modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Row(Modifier.weight(1f).testTag("date_field_${label.lowercase(Locale.ROOT).replace(' ', '_')}")
                 .clickable(enabled = enabled, role = Role.Button) {
@@ -479,8 +485,7 @@ private fun JobPhotoEditor(job: Job, onPickPhotos: () -> Unit, onTakePhoto: () -
                 Text("Take photo")
             }
         }
-        OutlinedButton(onClick = onPickPhotos, modifier = Modifier.weight(1f).heightIn(min = 92.dp),
-            shape = RoundedCornerShape(16.dp)) {
+        GlassButton(onClick = onPickPhotos, modifier = Modifier.weight(1f).heightIn(min = 92.dp)) {
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Icon(painterResource(R.drawable.ic_photo), contentDescription = null, modifier = Modifier.size(26.dp))
                 Text("Choose photos")
@@ -491,8 +496,7 @@ private fun JobPhotoEditor(job: Job, onPickPhotos: () -> Unit, onTakePhoto: () -
         style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
     if (job.photos.isEmpty()) EditorEmptyState("No photos yet", "Take a picture here or choose photos from your phone.")
     job.photos.forEachIndexed { index, path ->
-        Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+        GlassCard(Modifier.fillMaxWidth()) {
             Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                 PhotoImage(path, Modifier.size(84.dp).clip(RoundedCornerShape(10.dp)).clickable { onPhoto(path) })
                 Column(Modifier.weight(1f).clickable(role = Role.Button) { onPhoto(path) }.padding(horizontal = 12.dp)) {
@@ -513,8 +517,7 @@ private fun JobPhotoEditor(job: Job, onPickPhotos: () -> Unit, onTakePhoto: () -
 
 @Composable
 private fun ReviewLine(title: String, value: String, step: Int, onStep: (Int) -> Unit) {
-    Card(Modifier.fillMaxWidth().clickable(role = Role.Button) { onStep(step) }, shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+    GlassCard(Modifier.fillMaxWidth().clickable(role = Role.Button) { onStep(step) }) {
         Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {

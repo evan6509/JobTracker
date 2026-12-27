@@ -19,7 +19,7 @@ internal fun RequestsScreen(requests: List<EstimateRequest>, loading: Boolean, e
     LazyColumn(modifier, contentPadding = PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item {
             PageTitle("Estimate requests", "Sent from your website.")
-            if (!alertsOn) OutlinedCard(Modifier.fillMaxWidth().padding(bottom = 12.dp)) {
+            if (!alertsOn) GlassCard(Modifier.fillMaxWidth().padding(bottom = 12.dp)) {
                 Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text("Get a notification when a request comes in. The app checks about every 15 minutes.", color = UiInk, modifier = Modifier.weight(1f))
                     TextButton(onClick = onAlerts) { Text("Turn on") }
@@ -30,7 +30,7 @@ internal fun RequestsScreen(requests: List<EstimateRequest>, loading: Boolean, e
             TextButton(onClick = onRefresh, enabled = !loading) { Text(if (loading) "Checking…" else "Refresh") }
         }
         items(requests, key = { it.id }) { request ->
-            Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+            GlassCard(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp)) {
                     Text(request.project, color = UiInk, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge)
                     Text(DateUtils.getRelativeTimeSpanString(request.receivedAt).toString(), color = muted,
@@ -45,8 +45,8 @@ internal fun RequestsScreen(requests: List<EstimateRequest>, loading: Boolean, e
                     }
                     Spacer(Modifier.height(10.dp))
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Button(onClick = { onCall(request.phone) }, modifier = Modifier.weight(1f)) { Text("Call") }
-                        OutlinedButton(onClick = { onMakeJob(request) }, modifier = Modifier.weight(1f)) { Text("Make a job") }
+                        MainButton(onClick = { onCall(request.phone) }, modifier = Modifier.weight(1f)) { Text("Call") }
+                        GlassButton(onClick = { onMakeJob(request) }, modifier = Modifier.weight(1f)) { Text("Make a job") }
                     }
                     TextButton(onClick = { onDelete(request) }) { Text("Delete") }
                 }

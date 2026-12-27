@@ -38,6 +38,8 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import com.evanchubbuck.jobtracker.ui.theme.LocalLook
+import com.evanchubbuck.jobtracker.ui.theme.backdrop
 import com.evanchubbuck.jobtracker.ui.theme.JobTrackerTheme
 import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
@@ -50,12 +52,16 @@ class PhotoCaptureActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         enableEdgeToEdge()
-        val dark = Appearance.load(getSharedPreferences("job_tracker_settings", MODE_PRIVATE)).isDark(phoneIsDark())
+        val look = Appearance.load(getSharedPreferences("job_tracker_settings", MODE_PRIVATE)).look(phoneIsDark())
+        androidx.core.view.WindowCompat.getInsetsController(window, window.decorView).apply {
+            isAppearanceLightStatusBars = !look.dark
+            isAppearanceLightNavigationBars = !look.dark
+        }
         setContent {
             val scope = rememberCoroutineScope()
             var saving by remember { mutableStateOf(false) }
             var saveError by remember { mutableStateOf("") }
-            JobTrackerTheme(darkTheme = dark) {
+            JobTrackerTheme(look = look) {
                 PhotoCaptureScreen(this, saving, saveError, onCancel = { finish() }, onUsePhoto = { file ->
                     saving = true
                     saveError = ""
@@ -165,7 +171,7 @@ private fun PhotoCaptureScreen(activity: ComponentActivity, saving: Boolean, sav
     }
 
     BackHandler(saving) { /* Finish the short file save before leaving. */ }
-    Column(Modifier.fillMaxSize().background(UiCanvas).safeDrawingPadding().padding(horizontal = 20.dp)) {
+    Column(Modifier.fillMaxSize().backdrop(LocalLook.current).safeDrawingPadding().padding(horizontal = 20.dp)) {
         TextButton(onClick = onCancel, enabled = !saving, contentPadding = PaddingValues(vertical = 8.dp)) {
             Icon(painterResource(R.drawable.ic_arrow_back), contentDescription = null, modifier = Modifier.size(20.dp))
             Spacer(Modifier.width(8.dp))
@@ -184,14 +190,14 @@ private fun PhotoCaptureScreen(activity: ComponentActivity, saving: Boolean, sav
                     Text("Allow camera access to take a picture.", color = Color.White)
                     Spacer(Modifier.height(12.dp))
                     val openSettings = permissionDenied && !activity.shouldShowRequestPermissionRationale(Manifest.permission.CAMERA)
-                    Button(onClick = {
+                    MainButton(onClick = {
                         if (openSettings) activity.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${activity.packageName}")))
                         else { requestedPermission = true; permissionRequest.launch(Manifest.permission.CAMERA) }
                     }) { Text(if (openSettings) "Open settings" else "Allow camera") }
                 }
                 cameraError.isNotBlank() -> Column(Modifier.padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(cameraError, color = Color.White)
-                    Button(onClick = { retry++ }) { Text("Try again") }
+                    MainButton(onClick = { retry++ }) { Text("Try again") }
                 }
                 else -> {
                     AndroidView(factory = { previewView }, modifier = Modifier.fillMaxSize())
@@ -203,10 +209,10 @@ private fun PhotoCaptureScreen(activity: ComponentActivity, saving: Boolean, sav
         Spacer(Modifier.height(16.dp))
         val path = capturedPath
         if (path != null) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = { File(path).delete(); capturedPath = null }, enabled = !saving, modifier = Modifier.weight(1f)) { Text("Retake") }
-            Button(onClick = { onUsePhoto(File(path)) }, enabled = !saving, modifier = Modifier.weight(1f)) { Text(if (saving) "Adding photo…" else "Use photo") }
-        } else Button(onClick = {
-            val imageCapture = capture ?: return@Button
+            GlassButton(onClick = { File(path).delete(); capturedPath = null }, enabled = !saving, modifier = Modifier.weight(1f)) { Text("Retake") }
+            MainButton(onClick = { onUsePhoto(File(path)) }, enabled = !saving, modifier = Modifier.weight(1f)) { Text(if (saving) "Adding photo…" else "Use photo") }
+        } else MainButton(onClick = {
+            val imageCapture = capture ?: return@MainButton
             try {
                 val folder = File(activity.cacheDir, "captures").apply { mkdirs() }
                 val file = File.createTempFile("capture-", ".jpg", folder)

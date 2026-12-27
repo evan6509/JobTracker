@@ -110,7 +110,7 @@ internal fun JobSiteEditor(
             }
         }
         if (suggestions.isNotEmpty()) {
-            OutlinedCard(Modifier.fillMaxWidth()) {
+            GlassCard(Modifier.fillMaxWidth()) {
                 Column(Modifier.heightIn(max = 280.dp).verticalScroll(rememberScrollState())) {
                     suggestions.forEachIndexed { index, suggestion ->
                         ListItem(headlineContent = { Text(suggestion.street) },
@@ -142,7 +142,7 @@ internal fun JobSiteEditor(
         Spacer(Modifier.height(12.dp))
         if (selectionMessage.isNotBlank()) Text(selectionMessage, style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
-        if (showNavigate && address.isNotBlank()) OutlinedButton(onClick = onNavigate) { Text("Navigate") }
+        if (showNavigate && address.isNotBlank()) GlassButton(onClick = onNavigate) { Text("Navigate") }
         Spacer(Modifier.height(12.dp))
         Text("Suggestions stay in your country. Add a city for more precise results; nearby matches are favored when your phone can find your location.", style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant)

@@ -96,6 +96,6 @@ class JobVideosTest {
         prefs.edit().putBoolean("dark_mode", false).commit()
         assertEquals(Appearance.LIGHT, Appearance.load(prefs))
         Appearance.entries.forEach { it.save(prefs); assertEquals(it, Appearance.load(prefs)) }
-        assertTrue(Appearance.SYSTEM.isDark(true) && !Appearance.SYSTEM.isDark(false))
+        assertTrue(Appearance.SYSTEM.look(true).dark && !Appearance.SYSTEM.look(false).dark)
     }
 }

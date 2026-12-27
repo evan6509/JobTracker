@@ -98,12 +98,12 @@ internal fun PdfPreviewScreen(file: File, subject: String, modifier: Modifier, o
         }
         Spacer(Modifier.height(12.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            OutlinedButton(onClick = { pageIndex-- }, enabled = pageIndex > 0) { Text("Previous") }
+            GlassButton(onClick = { pageIndex-- }, enabled = pageIndex > 0) { Text("Previous") }
             Text("Page ${pageIndex + 1} of ${page?.pageCount ?: "…"}", color = UiInk)
-            OutlinedButton(onClick = { pageIndex++ }, enabled = page != null && pageIndex + 1 < page!!.pageCount) { Text("Next") }
+            GlassButton(onClick = { pageIndex++ }, enabled = page != null && pageIndex + 1 < page!!.pageCount) { Text("Next") }
         }
         Spacer(Modifier.height(12.dp))
-        Button(onClick = onShare, enabled = file.isFile && (page != null || renderFailed), modifier = Modifier.fillMaxWidth()) { Text("Share PDF") }
+        MainButton(onClick = onShare, enabled = file.isFile && (page != null || renderFailed), modifier = Modifier.fillMaxWidth()) { Text("Share PDF") }
     }
 }
 
