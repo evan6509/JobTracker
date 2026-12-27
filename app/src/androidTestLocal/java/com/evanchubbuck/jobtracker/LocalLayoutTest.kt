@@ -51,7 +51,7 @@ class LocalLayoutTest {
     }
 
     @Composable
-    private fun details() {
+    private fun Details() {
         DetailScreen(job, Modifier.fillMaxSize(), {}, {}, {}, {}, {}, true, true, {}, {}, {})
     }
 
@@ -63,7 +63,7 @@ class LocalLayoutTest {
     }
 
     @Test fun workerCallFitsAndHasFullTouchTarget() {
-        screen { details() }
+        screen { Details() }
         val call = "Call 202-555-0190"
         ui.onNodeWithText(call).performScrollTo().assertIsDisplayed()
         assertFalse("Worker phone clipped", layout(call).didOverflowHeight)
@@ -71,21 +71,21 @@ class LocalLayoutTest {
     }
 
     @Test fun materialNameRemainsReadableWithLargePrice() {
-        screen(dark = true) { details() }
+        screen(dark = true) { Details() }
         val item = "1 × Steel door"
         ui.onNodeWithText(item).performScrollTo().assertIsDisplayed()
         assertTrue("Material name squeezed into a sliver", layout(item).lineCount <= 3)
     }
 
     @Test fun editButtonsIdentifyTheirSections() {
-        screen { details() }
+        screen { Details() }
         for (section in listOf("Clients", "Job site", "Schedule", "Work details", "Materials", "Outside workers", "Photos")) {
             ui.onNodeWithContentDescription("Edit $section").assertHasClickAction()
         }
     }
 
     @Test fun shareOptionsCanScrollToTheLastDescription() {
-        screen(height = 300) { details() }
+        screen(height = 300) { Details() }
         ui.onNodeWithText("Share job").performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
         val description = "Choose details to include, then preview the PDF."
         ui.onNodeWithText(description).performScrollTo()
@@ -93,7 +93,7 @@ class LocalLayoutTest {
     }
 
     @Test fun stateButtonsDoNotSplitWords() {
-        screen { details() }
+        screen { Details() }
         for (label in listOf("Move to Planning", "Mark completed")) {
             val result = layout(label)
             assertFalse(label, result.didOverflowHeight)
@@ -104,7 +104,7 @@ class LocalLayoutTest {
     }
 
     @Composable
-    private fun board(jobs: List<Job>, events: MutableList<String>) {
+    private fun Board(jobs: List<Job>, events: MutableList<String>) {
         HomeScreen(jobs, 1, Modifier.fillMaxSize(), onNew = {}, onDrafts = {},
             onOpen = { events.add("open $it") }, onNavigate = { events.add("navigate $it") },
             onScan = {}, onSync = {}, onReorder = { from, to -> events.add("move $from $to") },
@@ -118,7 +118,7 @@ class LocalLayoutTest {
                 state = if (i == 0) Job.ACTIVE else Job.PLANNED)
         }.reversed() + Job(title = "Finished", priority = -1, state = Job.COMPLETED)
         val events = mutableListOf<String>()
-        screen(dark = true) { board(jobs, events) }
+        screen(dark = true) { Board(jobs, events) }
         assertEquals(1, layout("1 active").lineCount)
         assertEquals(1, layout("9999 planning").lineCount)
         ui.onNodeWithText("Finished").assertDoesNotExist()
@@ -132,7 +132,7 @@ class LocalLayoutTest {
 
     @Test fun compactBoardKeepsDetailsAndNavigationLegibleAndIndependent() {
         val events = mutableListOf<String>()
-        screen { board(listOf(job), events) }
+        screen { Board(listOf(job), events) }
         ui.onNode(hasScrollToIndexAction()).performScrollToIndex(1)
         assertEquals(1, layout("View details").lineCount)
         ui.onNodeWithText("Navigate").performScrollTo().assertIsDisplayed().performSemanticsAction(SemanticsActions.OnClick)
@@ -143,7 +143,7 @@ class LocalLayoutTest {
     @Test fun tabletCardsOfferAccessibleReorderingAndConfirmedDeletion() {
         val events = mutableListOf<String>()
         val jobs = List(3) { i -> Job(id = "$i", title = "Task $i", priority = i) }
-        screen(width = 840, height = 960, scale = 1f) { board(jobs, events) }
+        screen(width = 840, height = 960, scale = 1f) { Board(jobs, events) }
         val middle = ui.onNodeWithText("Task 1")
         middle.performCustomAccessibilityActionWithLabel("Move up")
         middle.performCustomAccessibilityActionWithLabel("Move down")
@@ -161,7 +161,7 @@ class LocalLayoutTest {
                 val scheme = MaterialTheme.colorScheme
                 val planningInk = planningColor()
                 SideEffect { colors = scheme; planning = planningInk }
-                Surface(color = UiCanvas) { details() }
+                Surface(color = UiCanvas) { Details() }
             }
         }
 
