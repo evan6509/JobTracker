@@ -63,7 +63,8 @@ class MainActivity : ComponentActivity() {
         if (savedInstanceState == null) openRequests = intent.getBooleanExtra(EstimateAlerts.OPEN_REQUESTS, false)
         addOnNewIntentListener { if (it.getBooleanExtra(EstimateAlerts.OPEN_REQUESTS, false)) openRequests = true }
         val prefs = getSharedPreferences("job_tracker_settings", MODE_PRIVATE)
-        val initialDarkMode = prefs.getBoolean("dark_mode", true)
+        val initialAppearance = Appearance.load(prefs)
+        val initialDarkMode = initialAppearance.isDark(phoneIsDark())
         enableEdgeToEdge(
             statusBarStyle = if (initialDarkMode) SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
                 else SystemBarStyle.dark(Color.TRANSPARENT),
@@ -71,7 +72,8 @@ class MainActivity : ComponentActivity() {
                 else SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
         )
         setContent {
-            var darkMode by remember { mutableStateOf(initialDarkMode) }
+            var appearance by remember { mutableStateOf(initialAppearance) }
+            val darkMode = appearance.isDark(androidx.compose.foundation.isSystemInDarkTheme())
             SideEffect {
                 WindowCompat.getInsetsController(window, window.decorView).apply {
                     isAppearanceLightStatusBars = darkMode
@@ -80,14 +82,14 @@ class MainActivity : ComponentActivity() {
             }
             PhoneTimeFormat {
                 JobTrackerTheme(darkTheme = darkMode) {
-                    JobTrackerApp(darkMode) { enabled -> darkMode = enabled; prefs.edit().putBoolean("dark_mode", enabled).apply() }
+                    JobTrackerApp(appearance) { choice -> appearance = choice; choice.save(prefs) }
                 }
             }
         }
     }
 
     @Composable
-    private fun JobTrackerApp(darkMode: Boolean, onDarkMode: (Boolean) -> Unit) {
+    private fun JobTrackerApp(appearance: Appearance, onAppearance: (Appearance) -> Unit) {
         val store = remember { JobStore(this) }
         val settings = remember { getSharedPreferences("job_tracker_settings", MODE_PRIVATE) }
         var companyName by remember { mutableStateOf(settings.getString("company_name", "").orEmpty()) }
@@ -117,6 +119,10 @@ class MainActivity : ComponentActivity() {
         fun setProgressPhotos(paths: List<String>) { progressPhotosRaw = paths.joinToString("\n") }
         val sync = remember { WifiDirectSync(this, store) }
         val tools = rememberToolsState()
+        val videos = remember { VideoStore(this) }
+        fun videosOf(jobId: String): List<String> { VideoImports.revision; return videos.videos(jobId) }
+        var recordJobId by rememberSaveable { mutableStateOf("") }
+        var recordPath by rememberSaveable { mutableStateOf("") }
         val releaseUpdatesEnabled = remember { resources.getBoolean(R.bool.release_updates_enabled) }
         val installedVersion = remember {
             runCatching { packageManager.getPackageInfo(packageName, 0).versionName.orEmpty() }.getOrDefault("")
@@ -319,7 +325,7 @@ class MainActivity : ComponentActivity() {
             recycled = store.recycled()
             deleteUnusedPhotos(removed.flatMap { it.job.photos })
             val remaining = (store.jobs() + store.drafts() + recycled.map { it.job }).map { it.id }.toSet()
-            removed.map { it.job.id }.filter { it !in remaining }.forEach(progress::delete)
+            removed.map { it.job.id }.filter { it !in remaining }.forEach { progress.delete(it); videos.delete(it) }
             closeDeletedLinks()
         }
         fun uploadPending(job: Job) {
@@ -605,6 +611,38 @@ class MainActivity : ComponentActivity() {
             if (adopted != null) setProgressPhotos(currentProgressPhotos() + adopted)
             else if (path != null) message = "The photo wasn't added. Try again."
         }
+        val videoPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()) { uris ->
+            uris.forEach { VideoImports.add(this, recordJobId, it) }
+        }
+        val videoCamera = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+            val file = File(recordPath)
+            // Most camera apps fill the file they were given; a few return their own.
+            val source = if (file.length() > 0) Uri.fromFile(file) else result.data?.data
+            if (result.resultCode == RESULT_OK && source != null) VideoImports.add(this, recordJobId, source, file) else file.delete()
+        }
+        fun openVideoCamera() {
+            val file = File(VideoImports.workFolder(this), "${UUID.randomUUID()}.mp4")
+            recordPath = file.path
+            try {
+                val uri = androidx.core.content.FileProvider.getUriForFile(this, "$packageName.fileprovider", file)
+                videoCamera.launch(Intent(android.provider.MediaStore.ACTION_VIDEO_CAPTURE)
+                    .putExtra(android.provider.MediaStore.EXTRA_OUTPUT, uri)
+                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION))
+            } catch (_: ActivityNotFoundException) { message = "No camera app is available to record a video." }
+        }
+        val videoPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            if (granted) openVideoCamera() else message = "Allow the camera for this app in Android Settings to record a video."
+        }
+        fun recordVideo(jobId: String) {
+            recordJobId = jobId
+            if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) openVideoCamera()
+            else videoPermission.launch(Manifest.permission.CAMERA)
+        }
+        fun playVideo(path: String) = startActivity(VideoPlayerActivity.intent(this, path))
+        LaunchedEffect(Unit) { VideoImports.clearOld(this@MainActivity) }
+        LaunchedEffect(VideoImports.problem) {
+            if (VideoImports.problem.isNotBlank()) { message = VideoImports.problem; VideoImports.problem = "" }
+        }
         val toolPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
             if (uri != null) scope.launch { tools.addPhoto(withContext(Dispatchers.IO) { copyPhoto(this@MainActivity, uri) }) }
         }
@@ -800,7 +838,7 @@ class MainActivity : ComponentActivity() {
                 "drafts" -> DraftsScreen(drafts, area, onNew = { openEditor() }, onOpen = { openDraft(it) },
                     onDelete = { deleteDraftId = it }, onDeleteImmediately = { discardDraft(it) },
                     instantDeleteOnLongSwipe = instantDeleteOnLongSwipe)
-                "settings" -> SettingsScreen(darkMode, onDarkMode,
+                "settings" -> SettingsScreen(appearance, onAppearance,
                     qrSharing, { enabled ->
                         if (enabled || pdfSharing) {
                             qrSharing = enabled
@@ -844,7 +882,8 @@ class MainActivity : ComponentActivity() {
                         },
                         qrSharing = qrSharing, pdfSharing = pdfSharing,
                         onActivate = { if (jobs.any { it.state == Job.ACTIVE && it.id != job.id }) activateId = job.id else setState(job.id, Job.ACTIVE) },
-                        onPlan = { setState(job.id, Job.PLANNED) }, onComplete = { completeId = job.id }) {
+                        onPlan = { setState(job.id, Job.PLANNED) }, onComplete = { completeId = job.id },
+                        videos = videosOf(job.id), onVideo = { playVideo(it) }) {
                         val logs = remember(job.id, progressRevision) { progress.logs(job.id) }
                         val linkOn = remember(job.id, progressRevision) { progress.linkOn(job.id) }
                         if (serverReady || logs.isNotEmpty()) ProgressSection(logs, uploadingJobId == job.id, linkOn, changingLink,
@@ -901,7 +940,11 @@ class MainActivity : ComponentActivity() {
                                 if (problem != null) editorError(current, problem)
                                 else { editor = null; selectedId = editingId; screen = "detail" }
                             }
-                        })
+                        }, videoCount = videosOf(current.id).size) {
+                            VideoEditor(videosOf(current.id), VideoImports.saving[current.id] ?: 0, onRecord = { recordVideo(current.id) },
+                                onPick = { recordJobId = current.id; videoPicker.launch("video/*") }, onPlay = { playVideo(it) },
+                                onRemove = { videos.remove(current.id, it); VideoImports.revision++ })
+                        }
                 }
                 "share" -> jobs.firstOrNull { it.id == selectedId }?.let { ShareScreen(it, area) }
                 "client_pdf" -> jobs.firstOrNull { it.id == selectedId }?.let { job ->
@@ -939,12 +982,12 @@ class MainActivity : ComponentActivity() {
         }
         deleteDraftId?.let { id -> AlertDialog(onDismissRequest = { deleteDraftId = null },
             title = { Text("Delete ${drafts.firstOrNull { it.id == id }?.label ?: "draft"}?") },
-            text = { Text("This moves the draft and its photos to the Recycle bin in Settings. You can restore it later.") },
+            text = { Text("This moves the draft and its photos and videos to the Recycle bin in Settings. You can restore it later.") },
             confirmButton = { TextButton(onClick = { discardDraft(id); deleteDraftId = null }) { Text("Delete") } },
             dismissButton = { TextButton(onClick = { deleteDraftId = null }) { Text("Cancel") } }) }
         if (clearAllData) AlertDialog(onDismissRequest = { clearAllData = false },
             title = { Text("Clear all JobTracker data?") },
-            text = { Text("This erases all jobs, drafts, the Recycle bin, photos saved in JobTracker, material prices, tools, settings, and app permissions on this phone. Copies exported elsewhere remain." +
+            text = { Text("This erases all jobs, drafts, the Recycle bin, photos and videos saved in JobTracker, material prices, tools, settings, and app permissions on this phone. Copies exported elsewhere remain." +
                 (if (serverReady) " Client pages stay online, so turn off their links first if you don't want them." else "") + " The app will close.") },
             confirmButton = { TextButton(onClick = {
                 clearAllData = false
@@ -960,7 +1003,7 @@ class MainActivity : ComponentActivity() {
             dismissButton = { TextButton(onClick = { completeId = null }) { Text("Cancel") } }) }
         deleteJobId?.let { id -> AlertDialog(onDismissRequest = { deleteJobId = null },
             title = { Text("Delete ${jobs.firstOrNull { it.id == id }?.label ?: "job"}?") },
-            text = { Text("This moves the job, its materials, prices, and photos to the Recycle bin in Settings. You can restore it later." + toolsLeft(id)) },
+            text = { Text("This moves the job, its materials, prices, photos, and videos to the Recycle bin in Settings. You can restore it later." + toolsLeft(id)) },
             confirmButton = { TextButton(onClick = { deleteSavedJob(id); deleteJobId = null }) { Text("Delete", color = MaterialTheme.colorScheme.error) } },
             dismissButton = { TextButton(onClick = { deleteJobId = null }) { Text("Cancel") } }) }
         linkOffJobId?.let { id -> AlertDialog(onDismissRequest = { linkOffJobId = null },

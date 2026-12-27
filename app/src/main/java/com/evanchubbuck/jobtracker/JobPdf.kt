@@ -272,7 +272,7 @@ internal fun createJobPdf(context: Context, job: Job, options: JobPdfOptions = J
                 "${it.quantity.ifBlank { "1" }} x ${it.name}${if (it.notes.isBlank()) "" else "  |  ${it.notes}"}"
             })
         }
-        if (options.workers) pdf.section("Outside workers", job.workers.filter { it.name.isNotBlank() }.joinToString("\n") {
+        if (options.workers) pdf.section("External contractors", job.workers.filter { it.name.isNotBlank() }.joinToString("\n") {
             "${it.name}${if (it.work.isBlank()) "" else " - ${it.work}"}${if (options.phoneNumbers && it.phone.isNotBlank()) "  |  ${displayPhone(it.phone)}" else ""}"
         })
         options.photos.filter { it.included && it.path in job.photos }.forEach { photo ->

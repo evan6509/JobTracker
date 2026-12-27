@@ -162,4 +162,50 @@ class ToolScreensTest {
         compose.onNodeWithText("Delete").performClick()
         assertTrue(saved().tools.isEmpty())
     }
+
+    @Test
+    fun searchIsAlwaysThereAndAlsoWhenBringingTools() {
+        compose.onNodeWithText("Tools (0)").performClick()
+        add("Cordless drill", "DeWalt 20V")
+        add("Step ladder", "8 ft")
+        compose.onNodeWithText("Search tools").performTextInput("dewalt")
+        compose.onNodeWithText("Cordless drill").assertExists()
+        compose.onNodeWithText("Step ladder").assertDoesNotExist()
+        shot("search")
+        compose.onNodeWithContentDescription("Clear search").performClick()
+        compose.onNodeWithText("Step ladder").performTouchInput { longClick() }
+        compose.onNodeWithText("Select all").performClick()
+        compose.onNodeWithText("2 selected").assertExists()
+        shot("select_all")
+        compose.onNodeWithText("Move").performClick()
+        compose.onAllNodesWithText("Truck").onLast().performClick()
+        assertEquals("truck", placeOf("Cordless drill"))
+        assertEquals("truck", placeOf("Step ladder"))
+
+        compose.onNodeWithText("\u2039 Back").performClick()
+        compose.onNodeWithText("Miller deck").performClick()
+        compose.onNodeWithText("Bring tools here").performScrollTo().performClick()
+        compose.onNodeWithText("Search tools").performTextInput("LADDER")
+        compose.onNodeWithText("Cordless drill").assertDoesNotExist()
+        shot("bring_search")
+        compose.onNodeWithText("Step ladder").performClick()
+        compose.onNodeWithText("Bring 1 tool").performClick()
+        compose.waitForIdle()
+        assertEquals("job:deck", placeOf("Step ladder"))
+    }
+
+    @Test
+    fun jobPageShowsVideosAndExternalContractors() {
+        val videos = VideoStore(compose.activity)
+        val clip = File(compose.activity.cacheDir, "clip.mp4").apply { writeText("video") }
+        assertTrue(videos.add("deck", clip))
+        compose.onNodeWithText("Miller deck").performClick()
+        compose.onNodeWithText("External contractors").performScrollTo().assertExists()
+        compose.onNodeWithText("Photos and videos").performScrollTo().assertExists()
+        shot("job_video")
+        compose.onNodeWithText("Video 1", substring = true).performScrollTo().performClick()
+        val opened = shadowOf(compose.activity).nextStartedActivity
+        assertEquals(VideoPlayerActivity::class.java.name, opened.component!!.className)
+        assertEquals(emptyList<String>(), JobStore(compose.activity).jobs().first { it.id == "deck" }.photos)
+    }
 }

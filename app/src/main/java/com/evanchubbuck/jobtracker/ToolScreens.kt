@@ -166,13 +166,12 @@ internal fun ToolsScreen(state: ToolsState, jobs: List<Job>, modifier: Modifier,
                         Button(onClick = onAdd, modifier = Modifier.weight(1f)) { Text("Add tool") }
                         OutlinedButton(onClick = onPlaces, modifier = Modifier.weight(1f)) { Text("Edit places") }
                     }
-                    if (tools.size > 5 || search.isNotBlank()) OutlinedTextField(search, { search = it }, singleLine = true,
-                        label = { Text("Find a tool") }, modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
+                    ToolSearch(search) { search = it }
                 }
             }
             val query = search.trim()
             val groups = places.map { place ->
-                place to state.toolsAt(place.id).filter { it.name.contains(query, true) || it.description.contains(query, true) }
+                place to state.toolsAt(place.id).filter { it.matches(query) }
             }.filter { (place, found) -> found.isNotEmpty() || (query.isBlank() && state.data.places.any { it.id == place.id }) }
             if (groups.isEmpty()) item(key = "none") { Text("No tools match “$query”.", color = muted) }
             items(groups, key = { it.first.id }) { (place, found) ->
@@ -186,6 +185,8 @@ internal fun ToolsScreen(state: ToolsState, jobs: List<Job>, modifier: Modifier,
                                 maxLines = 2, overflow = TextOverflow.Ellipsis)
                             Text(if (found.isEmpty()) "Nothing here" else toolCount(found.size), color = muted, style = MaterialTheme.typography.bodySmall)
                         }
+                        if (selection.isNotEmpty() && found.isNotEmpty()) Text(if (selection.containsAll(found.map { it.id })) "Clear" else "Select all",
+                            color = green, fontWeight = FontWeight.SemiBold)
                     }
                     found.forEach { tool ->
                         HorizontalDivider(Modifier.padding(horizontal = 14.dp), color = muted.copy(alpha = 0.2f))
@@ -208,6 +209,15 @@ internal fun ToolsScreen(state: ToolsState, jobs: List<Job>, modifier: Modifier,
         }
     }
 }
+
+internal fun Tool.matches(query: String) = name.contains(query, true) || description.contains(query, true)
+
+@Composable
+private fun ToolSearch(value: String, modifier: Modifier = Modifier, onChange: (String) -> Unit) =
+    OutlinedTextField(value, onChange, singleLine = true, label = { Text("Search tools") }, modifier = modifier.fillMaxWidth().padding(top = 8.dp),
+        trailingIcon = if (value.isEmpty()) null else ({ IconButton(onClick = { onChange("") }) {
+            Icon(painterResource(R.drawable.ic_close), contentDescription = "Clear search", modifier = Modifier.size(20.dp))
+        } }))
 
 @Composable
 private fun ToolRow(state: ToolsState, tool: Tool, modifier: Modifier, action: @Composable () -> Unit) {
@@ -430,6 +440,7 @@ internal fun ToolsOverlays(state: ToolsState, jobs: List<Job>, onDiscard: () -> 
 @Composable
 private fun BringToolsSheet(state: ToolsState, jobs: List<Job>, job: Job, onDismiss: () -> Unit, onBring: (List<Tool>) -> Unit) {
     var picked by remember { mutableStateOf(emptySet<String>()) }
+    var search by remember { mutableStateOf("") }
     val placeNames = allPlaces(state.data.places, jobs, state.data.tools).associate { it.id to it.name }
     val elsewhere = state.data.tools.filter { it.placeId != jobPlaceId(job.id) }.sortedBy { it.name.lowercase() }
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.surface, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
@@ -437,8 +448,11 @@ private fun BringToolsSheet(state: ToolsState, jobs: List<Job>, job: Job, onDism
             modifier = Modifier.padding(horizontal = 20.dp), maxLines = 2, overflow = TextOverflow.Ellipsis)
         if (elsewhere.isEmpty()) Text(if (state.data.tools.isEmpty()) "You haven't added any tools yet. Add them from Tools on the home screen."
             else "All your tools are already here.", color = muted, modifier = Modifier.padding(20.dp))
+        val found = elsewhere.filter { it.matches(search.trim()) }
+        if (elsewhere.isNotEmpty()) ToolSearch(search, Modifier.padding(horizontal = 20.dp)) { search = it }
+        if (elsewhere.isNotEmpty() && found.isEmpty()) Text("No tools match “${search.trim()}”.", color = muted, modifier = Modifier.padding(20.dp))
         LazyColumn(Modifier.weight(1f, fill = false), contentPadding = PaddingValues(vertical = 10.dp)) {
-            items(elsewhere, key = { it.id }) { tool ->
+            items(found, key = { it.id }) { tool ->
                 val toggle = { picked = if (tool.id in picked) picked - tool.id else picked + tool.id }
                 ToolRow(state, tool.copy(description = placeNames[tool.placeId].orEmpty()), Modifier.clickable(onClick = toggle)) {
                     Checkbox(tool.id in picked, onCheckedChange = { toggle() })

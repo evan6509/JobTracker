@@ -20,7 +20,7 @@ internal enum class SyncCategory(val label: String, val fields: List<String>) {
     SCHEDULE("Schedule", listOf("startDate", "startTime", "endDate", "timeZone")),
     WORK("Work details", listOf("description")),
     INVENTORY("Materials", listOf("inventory")),
-    WORKERS("Outside workers", listOf("workers")),
+    WORKERS("External contractors", listOf("workers")),
     PHOTOS("Photos", emptyList()),
     COSTS("Prices", listOf("materialPrices"));
 

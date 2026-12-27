@@ -215,8 +215,9 @@ internal fun DraftsScreen(drafts: List<Job>, modifier: Modifier, onNew: () -> Un
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun SettingsScreen(darkMode: Boolean, onDarkMode: (Boolean) -> Unit,
+internal fun SettingsScreen(appearance: Appearance, onAppearance: (Appearance) -> Unit,
     qrSharing: Boolean, onQrSharing: (Boolean) -> Unit, pdfSharing: Boolean, onPdfSharing: (Boolean) -> Unit,
     instantDeleteOnLongSwipe: Boolean, onInstantDeleteOnLongSwipe: (Boolean) -> Unit,
     version: String, modifier: Modifier, onRecycleBin: () -> Unit,
@@ -251,10 +252,11 @@ internal fun SettingsScreen(darkMode: Boolean, onDarkMode: (Boolean) -> Unit,
         Text("Appearance", color = muted, style = MaterialTheme.typography.titleSmall)
         Spacer(Modifier.height(8.dp))
         OutlinedCard(Modifier.fillMaxWidth()) {
-            Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("Dark mode", color = UiInk, style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                Switch(checked = darkMode, onCheckedChange = onDarkMode)
+            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(16.dp)) {
+                Appearance.entries.forEachIndexed { index, choice ->
+                    SegmentedButton(selected = appearance == choice, onClick = { onAppearance(choice) },
+                        shape = SegmentedButtonDefaults.itemShape(index, Appearance.entries.size)) { Text(choice.label) }
+                }
             }
         }
         Spacer(Modifier.height(20.dp))
@@ -421,7 +423,8 @@ internal fun HistoryScreen(jobs: List<Job>, modifier: Modifier, onOpen: (String)
 internal fun DetailScreen(job: Job, modifier: Modifier, onEdit: (Int) -> Unit,
     onCall: (String) -> Unit, onPhoto: (String) -> Unit, onShare: () -> Unit, onPdf: () -> Unit,
     qrSharing: Boolean, pdfSharing: Boolean,
-    onActivate: () -> Unit, onPlan: () -> Unit, onComplete: () -> Unit, progress: @Composable () -> Unit) {
+    onActivate: () -> Unit, onPlan: () -> Unit, onComplete: () -> Unit,
+    videos: List<String> = emptyList(), onVideo: (String) -> Unit = {}, progress: @Composable () -> Unit) {
     var shareSheetOpen by remember { mutableStateOf(false) }
     Column(modifier.verticalScroll(rememberScrollState()).padding(20.dp)) {
         Text(job.displayState(), color = if (job.state == Job.ACTIVE) green else muted, fontWeight = FontWeight.Bold)
@@ -473,23 +476,24 @@ internal fun DetailScreen(job: Job, modifier: Modifier, onEdit: (Int) -> Unit,
                 Text("Total of entered prices: ${materialTotal(job.inventory).asMoney()}", color = UiInk, fontWeight = FontWeight.SemiBold)
             }
         }
-        DetailSection("Outside workers", 5, onEdit, bottomPadding = 4.dp) {
+        DetailSection("External contractors", 5, onEdit, bottomPadding = 4.dp) {
             if (job.workers.isEmpty()) Text("None added", color = muted)
             job.workers.forEach { worker ->
-                Text(worker.name.ifBlank { "Unnamed worker" }, color = UiInk, fontWeight = FontWeight.SemiBold)
+                Text(worker.name.ifBlank { "Unnamed contractor" }, color = UiInk, fontWeight = FontWeight.SemiBold)
                 if (worker.work.isNotBlank()) Text(worker.work, color = muted)
                 if (worker.phone.isNotBlank()) TextButton(onClick = { onCall(worker.phone) },
                     modifier = Modifier.height(32.dp),
                     contentPadding = PaddingValues(0.dp)) { Text("Call ${displayPhone(worker.phone)}") }
             }
         }
-        DetailSection("Photos", 6, onEdit) {
-            if (job.photos.isEmpty()) Text("No photos yet", color = muted)
+        DetailSection("Photos and videos", 6, onEdit) {
+            if (job.photos.isEmpty() && videos.isEmpty()) Text("No photos or videos yet", color = muted)
             job.photos.forEachIndexed { index, path ->
                 Row(Modifier.fillMaxWidth().clickable { onPhoto(path) }.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     PhotoImage(path, Modifier.size(72.dp)); Spacer(Modifier.width(12.dp)); Text("Photo ${index + 1} · view", color = UiInk)
                 }
             }
+            videos.forEachIndexed { index, path -> VideoRow(path, index + 1, { onVideo(path) }) }
         }
         Spacer(Modifier.height(30.dp))
     }
@@ -577,11 +581,11 @@ internal fun ShareScreen(job: Job, modifier: Modifier) {
             Text("Include material prices", color = UiInk)
         }
         if (invalidPrices) Text("Check material prices in the job before including them.", color = MaterialTheme.colorScheme.error)
-        else if (bitmap == null) Text("This job is too large for an offline QR code. Shorten the description or worker details, then try again.", color = MaterialTheme.colorScheme.error)
+        else if (bitmap == null) Text("This job is too large for an offline QR code. Shorten the description or contractor details, then try again.", color = MaterialTheme.colorScheme.error)
         else Image(bitmap.asImageBitmap(), contentDescription = "Job QR code", modifier = Modifier.fillMaxWidth().height(300.dp))
         Spacer(Modifier.height(12.dp))
         Text("Offline · no internet or account needed", color = UiInk, fontWeight = FontWeight.Bold)
-        Text("Includes client contacts, address, schedule, work details, materials, and worker assignments. Photos are not included. ${if (includePrices) "Material prices are included." else "Material prices are not included."} Anyone who scans this code can read those details. The code does not expire or revoke; it is a snapshot and later edits will not update imported copies.", color = muted)
+        Text("Includes client contacts, address, schedule, work details, materials, and contractor assignments. Photos are not included. ${if (includePrices) "Material prices are included." else "Material prices are not included."} Anyone who scans this code can read those details. The code does not expire or revoke; it is a snapshot and later edits will not update imported copies.", color = muted)
     }
 }
 
@@ -596,7 +600,7 @@ internal fun PreviewScreen(job: Job, duplicate: Boolean, modifier: Modifier, onC
         ReviewText("Schedule", scheduleSummary(job, LocalJobTimeFormat.current))
         ReviewText("Work details", job.description)
         ReviewText("Materials", job.inventory.filter { it.name.isNotBlank() }.joinToString("\n") { materialSummary(it) })
-        ReviewText("Outside workers", job.workers.joinToString { "${it.name}: ${it.work}${if (it.phone.isBlank()) "" else " · ${displayPhone(it.phone)}"}" })
+        ReviewText("External contractors", job.workers.joinToString { "${it.name}: ${it.work}${if (it.phone.isBlank()) "" else " · ${displayPhone(it.phone)}"}" })
         Text("Photos are not included. This will be a planned job and will not change your active job.", color = muted)
         Spacer(Modifier.height(18.dp))
         Button(onClick = onImport, modifier = Modifier.fillMaxWidth()) { Text(if (duplicate) "Import another copy" else "Import as planned") }

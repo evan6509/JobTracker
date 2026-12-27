@@ -50,7 +50,7 @@ class PhotoCaptureActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         enableEdgeToEdge()
-        val dark = getSharedPreferences("job_tracker_settings", MODE_PRIVATE).getBoolean("dark_mode", true)
+        val dark = Appearance.load(getSharedPreferences("job_tracker_settings", MODE_PRIVATE)).isDark(phoneIsDark())
         setContent {
             val scope = rememberCoroutineScope()
             var saving by remember { mutableStateOf(false) }

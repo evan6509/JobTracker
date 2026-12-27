@@ -5,7 +5,7 @@ JobTracker is an offline Android app for organizing jobs, from planning through 
 ## What it does
 
 - Plan upcoming work, prioritize jobs, and track progress through completion.
-- Keep client details, materials with optional prices, worker assignments, and photos together for each job.
+- Keep client details, materials with optional prices, contractor assignments, and photos together for each job.
 - Save unfinished job entries as drafts and review completed work in History.
 - Export job PDFs with your choice of details and prices, and add job dates to your calendar.
 - Share jobs by QR code or sync them directly between phones.
@@ -24,7 +24,7 @@ Install `app/build/outputs/apk/local/debug/app-local-debug.apk`. This **Job Trac
 
 ## Share and sync
 
-**QR sharing** creates a one-time text copy of a job. It includes job and client details, materials, and worker assignments. Photos are excluded, and material prices are off unless you choose to include them. Anyone who scans the code can read its contents; codes do not expire. Later edits do not sync to the imported copy.
+**QR sharing** creates a one-time text copy of a job. It includes job and client details, materials, and contractor assignments. Photos are excluded, and material prices are off unless you choose to include them. Anyone who scans the code can read its contents; codes do not expire. Later edits do not sync to the imported copy.
 
 **Sync phones** lets each phone choose which jobs and drafts to send, and which details to include for each one. Material prices are excluded unless you select them for that job or draft. On both phones, open **Sync phones**, choose what to share, allow nearby access, and compare the six-digit codes before confirming. Keep both phones on the sync screen until they show **Sync complete**. Transfers are encrypted and checked for tampering after you confirm matching codes. Both phones must use a version that supports encrypted sync; older versions use a different sync format. No internet connection or account is needed.
 
@@ -53,6 +53,10 @@ Open **Tools** on the home screen to keep track of what's where. Each tool has a
 Tap **Move** next to a tool and then the place it's going. To move several, hold one, tap the others, and tap **Move**. **Undo** puts them back. A job's page lists the tools there, and **Bring tools here** sends more. Opening a tool shows its last 20 stops. Tools at a completed or deleted job stay on the Tools screen until you move them.
 
 Tools stay on this phone and are not part of phone sync, QR codes, or PDFs. The pictures are drawn by `scripts/tool_art.py`, which also writes SVG copies to `artwork/tools`.
+
+## Job videos
+
+In a job's **Photos and videos** step, record a video or choose some from the phone, then tap one to play it. The app keeps a copy shrunk to 720p with its location removed. Videos stay on this phone and are not part of phone sync, QR codes, PDFs, or client updates.
 
 ## Job site addresses
 

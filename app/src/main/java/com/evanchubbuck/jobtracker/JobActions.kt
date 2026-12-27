@@ -127,9 +127,9 @@ internal fun validationError(job: Job): String? = when {
     job.clients.none { it.name.isNotBlank() } -> "Enter at least one client name."
     job.clients.any { it.name.isBlank() && it.phone.isNotBlank() } -> "Enter a name for every client with a phone number."
     job.clients.any { !validPhone(it.phone) } -> "Check the client phone numbers."
-    job.workers.any { it.name.isBlank() && (it.phone.isNotBlank() || it.work.isNotBlank()) } -> "Enter a name for each outside worker."
-    job.workers.any { it.name.isNotBlank() && it.work.isBlank() } -> "Enter assigned work for each outside worker."
-    job.workers.any { !validPhone(it.phone) } -> "Check the worker phone numbers."
+    job.workers.any { it.name.isBlank() && (it.phone.isNotBlank() || it.work.isNotBlank()) } -> "Enter a name for each external contractor."
+    job.workers.any { it.name.isNotBlank() && it.work.isBlank() } -> "Enter assigned work for each external contractor."
+    job.workers.any { !validPhone(it.phone) } -> "Check the contractor phone numbers."
     scheduleValidationError(job) != null -> scheduleValidationError(job)
     job.inventory.any { it.name.isBlank() && (it.quantity.isNotBlank() || it.notes.isNotBlank() || it.price.isNotBlank()) } -> "Name every material you add."
     job.inventory.any { !validMaterialPrice(it.price) } -> "Enter material prices of zero or more, with up to two decimal places."

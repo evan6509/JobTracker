@@ -35,7 +35,7 @@ import kotlin.math.roundToInt
 import java.util.Calendar
 import java.util.Locale
 
-private val editorSections = listOf("Clients", "Job site", "Schedule", "Work details", "Materials", "Outside workers", "Photos", "Review")
+private val editorSections = listOf("Clients", "Job site", "Schedule", "Work details", "Materials", "External contractors", "Photos and videos", "Review")
 private enum class PastStartPrompt { SET_DATE, SECTION, FINISH }
 private val editorMuted @Composable get() = MaterialTheme.colorScheme.onSurfaceVariant
 
@@ -44,7 +44,7 @@ private val editorMuted @Composable get() = MaterialTheme.colorScheme.onSurfaceV
 internal fun EditorScreen(job: Job, step: Int, existing: Boolean, error: String, modifier: Modifier,
     onChange: (Job) -> Unit, onStep: (Int) -> Unit, onPickPhotos: () -> Unit,
     onTakePhoto: () -> Unit, onPhoto: (String) -> Unit, onRemovePhoto: (String) -> Unit,
-    onNavigate: () -> Unit, onFinish: () -> Unit) {
+    onNavigate: () -> Unit, onFinish: () -> Unit, videoCount: Int = 0, videos: @Composable () -> Unit = {}) {
     val focus = LocalFocusManager.current
     var showMissingClientName by remember(job.id) { mutableStateOf(false) }
     var pastStartPrompt by remember(job.id) { mutableStateOf<PastStartPrompt?>(null) }
@@ -213,16 +213,16 @@ internal fun EditorScreen(job: Job, step: Int, existing: Boolean, error: String,
                             color = UiInk, style = MaterialTheme.typography.titleMedium)
                     }
                     5 -> {
-                        if (job.workers.isEmpty()) EditorEmptyState("No outside workers yet",
+                        if (job.workers.isEmpty()) EditorEmptyState("No external contractors yet",
                             "Add a contact and their part of the work when you need to.")
                         job.workers.forEachIndexed { index, person ->
-                            PersonEditor("Worker ${index + 1}", person, showWork = true,
+                            PersonEditor("Contractor ${index + 1}", person, showWork = true,
                                 onChange = { changed -> onChange(job.copy(workers = job.workers.toMutableList().also { it[index] = changed })) },
                                 onRemove = { onChange(job.copy(workers = job.workers.filterIndexed { i, _ -> i != index })) })
                         }
-                        AddEditorButton("Add worker") { onChange(job.copy(workers = job.workers + Person())) }
+                        AddEditorButton("Add contractor") { onChange(job.copy(workers = job.workers + Person())) }
                     }
-                    6 -> JobPhotoEditor(job, onPickPhotos, onTakePhoto, onPhoto, onRemovePhoto)
+                    6 -> JobPhotoEditor(job, onPickPhotos, onTakePhoto, onPhoto, onRemovePhoto, videos)
                     7 -> {
                         EditorCard {
                             Text(job.label, color = UiInk, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
@@ -230,7 +230,7 @@ internal fun EditorScreen(job: Job, step: Int, existing: Boolean, error: String,
                                 color = editorMuted, style = MaterialTheme.typography.bodyMedium)
                         }
                         editorSections.take(7).forEachIndexed { index, title ->
-                            ReviewLine(title, editorSectionSummary(job, index), index) { goToSection(it) }
+                            ReviewLine(title, editorSectionSummary(job, index, videoCount), index) { goToSection(it) }
                         }
                     }
                 }
@@ -304,14 +304,14 @@ private fun TabIndicatorScope.EditorPageIndicator(pager: PagerState, selectedTab
 }
 
 @Composable
-private fun editorSectionSummary(job: Job, step: Int): String = when (step) {
+private fun editorSectionSummary(job: Job, step: Int, videoCount: Int): String = when (step) {
     0 -> job.clients.filter { it.name.isNotBlank() }.joinToString { it.name }.ifBlank { "Add at least one client" }
     1 -> job.address.ifBlank { "Address not set" }
     2 -> scheduleSummary(job, LocalJobTimeFormat.current)
     3 -> job.description.ifBlank { "Description not added" }
     4 -> job.inventory.joinToString { materialSummary(it) }.ifBlank { "No items added" }
-    5 -> job.workers.map { it.name.ifBlank { "Unnamed worker" } }.joinToString().ifBlank { "No workers added" }
-    6 -> "${job.photos.size} ${if (job.photos.size == 1) "photo" else "photos"} attached"
+    5 -> job.workers.map { it.name.ifBlank { "Unnamed contractor" } }.joinToString().ifBlank { "No contractors added" }
+    6 -> "${photoAndVideoCount(job.photos.size, videoCount)} attached"
     else -> "Check the details before creating your job"
 }
 
@@ -423,7 +423,7 @@ private fun PersonEditor(title: String, person: Person, showWork: Boolean, showE
         if (showWork) {
             EditorField("Assigned work", person.work, { onChange(person.copy(work = it)) }, singleLine = false, minLines = 2)
             if (person.name.isNotBlank() && person.work.isBlank())
-                Text("Describe this worker’s assignment.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                Text("Describe this contractor’s assignment.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
         }
     }
 }
@@ -470,7 +470,7 @@ private fun DateField(label: String, value: String, zone: String, onChange: (Str
 
 @Composable
 private fun JobPhotoEditor(job: Job, onPickPhotos: () -> Unit, onTakePhoto: () -> Unit,
-    onPhoto: (String) -> Unit, onRemovePhoto: (String) -> Unit) {
+    onPhoto: (String) -> Unit, onRemovePhoto: (String) -> Unit, videos: @Composable () -> Unit) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         FilledTonalButton(onClick = onTakePhoto, modifier = Modifier.weight(1f).heightIn(min = 92.dp),
             shape = RoundedCornerShape(16.dp)) {
@@ -506,7 +506,8 @@ private fun JobPhotoEditor(job: Job, onPickPhotos: () -> Unit, onTakePhoto: () -
             }
         }
     }
-    Text("Photos are saved with this job. QR sharing doesn't include them.", color = editorMuted,
+    videos()
+    Text("Photos and videos are saved with this job. QR sharing doesn't include them. Videos stay on this phone and aren't in PDFs or phone sync.", color = editorMuted,
         style = MaterialTheme.typography.bodySmall)
 }
 

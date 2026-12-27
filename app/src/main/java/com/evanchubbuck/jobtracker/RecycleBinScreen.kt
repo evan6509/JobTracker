@@ -43,7 +43,7 @@ internal fun RecycleBinScreen(entries: List<RecycledJob>, modifier: Modifier,
     }
     entries.firstOrNull { it.id == deletingId }?.let { entry ->
         AlertDialog(onDismissRequest = { deletingId = null }, title = { Text("Delete ${entry.job.label} forever?") },
-            text = { Text("This permanently removes it, including its materials, prices, and photos that aren't used elsewhere. You can't undo this.") },
+            text = { Text("This permanently removes it, including its materials, prices, videos, and photos that aren't used elsewhere. You can't undo this.") },
             confirmButton = { TextButton(onClick = { onDeleteForever(setOf(entry.id)); deletingId = null }) {
                 Text("Delete forever", color = MaterialTheme.colorScheme.error)
             } }, dismissButton = { TextButton(onClick = { deletingId = null }) { Text("Cancel") } })

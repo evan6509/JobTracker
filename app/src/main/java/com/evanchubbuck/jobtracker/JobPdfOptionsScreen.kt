@@ -65,7 +65,7 @@ internal fun JobPdfOptionsScreen(job: Job, options: JobPdfOptions, modifier: Mod
                         PdfChoice("Materials", options.inventory, { onChange(options.copy(inventory = it, prices = if (it) options.prices else false)) })
                         if (options.inventory) PdfChoice("Material prices", options.prices, { onChange(options.copy(prices = it)) },
                             subtitle = "Optional; off by default")
-                        PdfChoice("Outside workers", options.workers, { onChange(options.copy(workers = it)) })
+                        PdfChoice("External contractors", options.workers, { onChange(options.copy(workers = it)) })
                         PdfChoice("Phone numbers", options.phoneNumbers, { onChange(options.copy(phoneNumbers = it)) },
                             subtitle = "For the people you include")
                     }

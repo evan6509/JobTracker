@@ -45,6 +45,7 @@
             android:permission="android.permission.BIND_JOB_SERVICE" />
         <activity android:name=".JobScannerActivity" android:exported="false" />
         <activity android:name=".PhotoCaptureActivity" android:exported="false" />
+        <activity android:name=".VideoPlayerActivity" android:exported="false" />
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"

@@ -380,15 +380,15 @@ class JobEditorUiTest {
             click("Add item")
             enter("Item name", "Exterior paint")
             enter("Quantity", "2 cans")
-            section("Outside workers")
-            click("Add worker")
+            section("External contractors")
+            click("Add contractor")
             enter("Name", "Morgan Example")
             enter("Assigned work", "Prepare and repaint the frame")
             section("Materials")
             capture("materials")
-            section("Outside workers")
+            section("External contractors")
             capture("workers")
-            section("Photos")
+            section("Photos and videos")
             capture("photos")
             section("Review")
             capture("review")
@@ -405,12 +405,12 @@ class JobEditorUiTest {
 
     @Test fun tabsCannotSkipPastStartAcknowledgement() {
         screen(Job(clients = listOf(Person("Example Client")), startDate = "2000-01-01"), initialStep = 2) {
-            section("Photos")
+            section("Photos and videos")
             await("past start confirmation") { text("Start is in the past") != null }
             assertEquals(2, currentStep.get())
             click("Go back")
             assertEquals(2, currentStep.get())
-            section("Photos")
+            section("Photos and videos")
             click("Continue anyway")
             await("chosen section after confirmation") { currentStep.get() == 6 }
         }
@@ -426,11 +426,11 @@ class JobEditorUiTest {
             await("clients after swipe back") { currentStep.get() == 0 && selectedTab("Clients") }
             assertEquals("Example renovation", currentJob.get().title)
             assertNotNull(text("Example renovation"))
-            section("Photos")
+            section("Photos and videos")
             swipePage(forward = false)
-            await("workers after tab and swipe") { currentStep.get() == 5 && selectedTab("Outside workers") }
+            await("workers after tab and swipe") { currentStep.get() == 5 && selectedTab("External contractors") }
             swipePage(forward = true)
-            await("photos after swipe") { currentStep.get() == 6 && selectedTab("Photos") }
+            await("photos after swipe") { currentStep.get() == 6 && selectedTab("Photos and videos") }
             swipePage(forward = true)
             await("review after swipe") { currentStep.get() == 7 && selectedTab("Review") }
             swipePage(forward = true)
@@ -524,7 +524,7 @@ class JobEditorUiTest {
 
     @Test fun newJobCanBeCreatedFromAnyTabWithoutSteppingThroughAllSections() {
         screen(Job(clients = listOf(Person("Example Client")))) {
-            section("Photos")
+            section("Photos and videos")
             click("Create job")
             await("creation from photos tab") { finishes.get() == 1 }
             assertEquals(6, currentStep.get())
