@@ -48,7 +48,7 @@ Updates stay on the phone that posted them and are not part of phone sync, QR co
 
 ## Tools
 
-Open **Tools** on the home screen to keep track of what's where. Each tool has a name, a description, and a picture, which is picked from the name until you choose one yourself. Places start as a house, a storage unit, and a truck; tap **Edit places** to rename them or add more. Jobs that aren't completed are always in the list as places.
+Open **Tools** on the home screen to keep track of what's where. Each tool has a name, a description, and a picture, which is picked from the name until you choose one yourself. You can also take a photo of the tool or choose one from the phone. Places start as a house, a storage unit, and a truck; tap **Edit places** to rename them or add more. Jobs that aren't completed are always in the list as places.
 
 Tap **Move** next to a tool and then the place it's going. To move several, hold one, tap the others, and tap **Move**. **Undo** puts them back. A job's page lists the tools there, and **Bring tools here** sends more. Opening a tool shows its last 20 stops. Tools at a completed or deleted job stay on the Tools screen until you move them.
 

@@ -8,8 +8,13 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import android.graphics.Bitmap
+import kotlinx.coroutines.runBlocking
+import java.io.File
 
 @RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [28], manifest = Config.NONE)
 class ToolStoreTest {
     private val context = RuntimeEnvironment.getApplication()
@@ -91,6 +96,53 @@ class ToolStoreTest {
         state.deleteTool(state.data.tools.single().id)
         state.deletePlace("house")
         assertEquals(1, state.data.places.size)
+    }
+
+    private fun picture() = File(context.filesDir, "photos").apply { mkdirs() }.let { File(it, "${System.nanoTime()}.jpg") }.apply {
+        outputStream().use { Bitmap.createBitmap(1600, 1200, Bitmap.Config.ARGB_8888).compress(Bitmap.CompressFormat.JPEG, 90, it) }
+    }
+
+    @Test
+    fun photosAreShrunkSavedAndCleanedUp() = runBlocking {
+        val state = state()
+        val folder = ToolStore(context).photoDir
+        val drill = state.add("Drill", state.data.places[0])
+        val source = picture()
+        state.edit(drill)
+        state.addPhoto(source.path)
+        assertFalse(source.exists())
+        assertTrue(state.draftChanged)
+        assertTrue(state.saveDraft())
+        val first = state().data.tools.single().photo
+        assertEquals(800 to 600, sampledBitmap(File(folder, first).path)!!.let { it.width to it.height })
+
+        // Leaving without saving keeps the old photo and drops the new one.
+        state.edit(state.data.tools.single())
+        state.addPhoto(picture().path)
+        state.closeDraft()
+        assertEquals(listOf(first), folder.list()!!.toList())
+
+        // Going back to a built-in picture removes the photo.
+        state.edit(state.data.tools.single())
+        state.draft = state.draft!!.copy(photo = "")
+        state.saveDraft()
+        assertTrue(folder.list()!!.isEmpty())
+
+        state.edit(state.data.tools.single())
+        state.addPhoto(File(context.filesDir, "photos/none.jpg").path)
+        assertTrue(state.problem.isNotBlank())
+        assertEquals("", state.draft!!.photo)
+        state.addPhoto(picture().path)
+        state.saveDraft()
+        state.deleteTool(drill.id)
+        assertTrue(folder.list()!!.isEmpty())
+    }
+
+    @Test
+    fun toolsSavedBeforePhotosStillLoad() {
+        prefs.edit().putString("data", """{"version":1,"places":[{"id":"house","name":"House","kind":"house"}],"tools":[
+            {"id":"t","name":"Saw","description":"Old","art":"hand_saw","stops":[{"placeId":"house","placeName":"House","at":5}]}]}""").commit()
+        assertEquals(Tool("t", "Saw", "Old", "hand_saw", listOf(ToolStop("house", "House", 5))), state().data.tools.single())
     }
 
     @Test

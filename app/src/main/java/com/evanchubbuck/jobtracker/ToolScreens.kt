@@ -22,6 +22,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
@@ -32,7 +34,10 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.json.JSONObject
+import java.io.File
 
 private val ToolDraftSaver = Saver<Tool?, String>(
     save = { it?.toJson()?.toString().orEmpty() },
@@ -56,7 +61,7 @@ internal class ToolsState(private val store: ToolStore, private val draftState: 
     fun toolsAt(placeId: String) = data.tools.filter { it.placeId == placeId }.sortedBy { it.name.lowercase() }
     val draftIsNew get() = data.tools.none { it.id == draft?.id }
     val draftChanged get() = draft.let { current ->
-        current != null && if (draftIsNew) current.name.isNotBlank() || current.description.isNotBlank() || artPicked
+        current != null && if (draftIsNew) current.name.isNotBlank() || current.description.isNotBlank() || current.photo.isNotBlank() || artPicked
         else current != data.tools.firstOrNull { it.id == current.id }
     }
 
@@ -73,10 +78,27 @@ internal class ToolsState(private val store: ToolStore, private val draftState: 
         val tool = draft?.let { it.copy(name = it.name.trim(), description = it.description.trim()) } ?: return true
         if (tool.name.isBlank()) return false
         val tools = if (draftIsNew) data.tools + tool else data.tools.map { if (it.id == tool.id) tool else it }
-        return save(data.copy(tools = tools)).also { if (it) draft = null }
+        return save(data.copy(tools = tools)).also { if (it) closeDraft() }
     }
 
-    fun deleteTool(id: String) = save(data.copy(tools = data.tools.filterNot { it.id == id }))
+    fun deleteTool(id: String) = save(data.copy(tools = data.tools.filterNot { it.id == id })).also { if (it) closeDraft() }
+
+    /** Leaves the editor, along with any photo that wasn't saved or was replaced. */
+    fun closeDraft() {
+        draft = null
+        store.cleanPhotos(data.tools.map { it.photo }.toSet())
+    }
+
+    fun photoFile(tool: Tool): File? = tool.photo.takeIf { it.isNotBlank() }?.let { File(store.photoDir, it) }
+
+    /** Puts the photo copied to [path] on the open tool. */
+    suspend fun addPhoto(path: String?) {
+        val id = draft?.id
+        val photo = path?.let { withContext(Dispatchers.IO) { store.adoptPhoto(it) } }
+        if (photo == null) problem = "Couldn't add that photo. Try another one."
+        else if (id != null && draft?.id == id) draft = draft?.copy(photo = photo)
+        else File(store.photoDir, photo).delete()
+    }
 
     /** Moves the tools and returns how they were, for Undo. Empty when nothing moved. */
     fun move(ids: Set<String>, place: ToolPlace): List<Tool> {
@@ -113,6 +135,18 @@ internal fun toolCount(count: Int) = if (count == 1) "1 tool" else "$count tools
 @Composable
 internal fun ToolPicture(@DrawableRes image: Int, size: Dp, description: String? = null) =
     Image(painterResource(image), contentDescription = description, modifier = Modifier.size(size))
+
+/** The tool's own photo, or its built-in picture if it has none or the file is gone. */
+@Composable
+private fun ToolImage(state: ToolsState, tool: Tool, size: Dp, modifier: Modifier = Modifier) {
+    val file = state.photoFile(tool)
+    val photo by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, file) {
+        value = file?.let { withContext(Dispatchers.IO) { sampledBitmap(it.path)?.asImageBitmap() } }
+    }
+    val art = ToolArt.of(tool.art)
+    photo?.let { Image(it, contentDescription = "Your photo", contentScale = ContentScale.Crop,
+        modifier = modifier.size(size).clip(RoundedCornerShape(size * 0.23f))) } ?: ToolPicture(art.image, size, "${art.label} picture")
+}
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -155,7 +189,7 @@ internal fun ToolsScreen(state: ToolsState, jobs: List<Job>, modifier: Modifier,
                     }
                     found.forEach { tool ->
                         HorizontalDivider(Modifier.padding(horizontal = 14.dp), color = muted.copy(alpha = 0.2f))
-                        ToolRow(tool, Modifier.combinedClickable(onLongClickLabel = "Select", onLongClick = { toggle(setOf(tool.id)) },
+                        ToolRow(state, tool, Modifier.combinedClickable(onLongClickLabel = "Select", onLongClick = { toggle(setOf(tool.id)) },
                             onClick = { if (selection.isEmpty()) onOpen(tool) else toggle(setOf(tool.id)) })) {
                             if (selection.isEmpty()) FilledTonalButton(onClick = { state.moving = listOf(tool) },
                                 contentPadding = PaddingValues(horizontal = 16.dp)) { Text("Move") }
@@ -176,9 +210,9 @@ internal fun ToolsScreen(state: ToolsState, jobs: List<Job>, modifier: Modifier,
 }
 
 @Composable
-private fun ToolRow(tool: Tool, modifier: Modifier, action: @Composable () -> Unit) {
+private fun ToolRow(state: ToolsState, tool: Tool, modifier: Modifier, action: @Composable () -> Unit) {
     Row(modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-        ToolPicture(ToolArt.of(tool.art).image, 48.dp)
+        ToolImage(state, tool, 48.dp)
         Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
             Text(tool.name, color = UiInk, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
             if (tool.description.isNotBlank()) Text(tool.description, color = muted, style = MaterialTheme.typography.bodySmall,
@@ -190,7 +224,8 @@ private fun ToolRow(tool: Tool, modifier: Modifier, action: @Composable () -> Un
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun ToolEditScreen(state: ToolsState, jobs: List<Job>, modifier: Modifier, onSaved: () -> Unit, onDeleted: () -> Unit) {
+internal fun ToolEditScreen(state: ToolsState, jobs: List<Job>, modifier: Modifier, onTakePhoto: () -> Unit, onPickPhoto: () -> Unit,
+    onViewPhoto: (String) -> Unit, onSaved: () -> Unit, onDeleted: () -> Unit) {
     val tool = state.draft ?: return
     val isNew = state.draftIsNew
     var choosingPlace by remember { mutableStateOf(false) }
@@ -200,7 +235,7 @@ internal fun ToolEditScreen(state: ToolsState, jobs: List<Job>, modifier: Modifi
     Column(modifier) {
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(20.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 16.dp)) {
-                ToolPicture(ToolArt.of(tool.art).image, 88.dp, "${ToolArt.of(tool.art).label} picture")
+                ToolImage(state, tool, 88.dp, Modifier.clickable(onClickLabel = "View photo") { state.photoFile(tool)?.let { onViewPhoto(it.path) } })
                 Text(if (isNew) "New tool" else "Edit tool", color = UiInk, style = MaterialTheme.typography.headlineMedium,
                     fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 16.dp))
             }
@@ -222,9 +257,17 @@ internal fun ToolEditScreen(state: ToolsState, jobs: List<Job>, modifier: Modifi
                 }
             }
             Text("Picture", color = UiInk, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 8.dp, bottom = 8.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedButton(onClick = onTakePhoto, modifier = Modifier.weight(1f)) { Text("Take photo") }
+                OutlinedButton(onClick = onPickPhoto, modifier = Modifier.weight(1f)) { Text("Choose photo") }
+            }
+            Text(if (tool.photo.isBlank()) "Or use one of these:" else "Using your photo. Tap one of these to use it instead:", color = muted,
+                style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(vertical = 8.dp))
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 ToolArt.entries.forEach { art ->
-                    PictureChoice(art.image, art.label, tool.art == art.key) { state.artPicked = true; state.draft = tool.copy(art = art.key) }
+                    PictureChoice(art.image, art.label, tool.photo.isBlank() && tool.art == art.key) {
+                        state.artPicked = true; state.draft = tool.copy(art = art.key, photo = "")
+                    }
                 }
             }
             if (!isNew) {
@@ -252,7 +295,7 @@ internal fun ToolEditScreen(state: ToolsState, jobs: List<Job>, modifier: Modifi
         state.draft = (saved?.let { tool.copy(stops = it.stops) } ?: tool.copy(stops = emptyList())).movedTo(place)
     }
     if (confirmDelete) AlertDialog(onDismissRequest = { confirmDelete = false }, title = { Text("Delete ${tool.name.ifBlank { "this tool" }}?") },
-        text = { Text("This removes it and its history from the app. You can't undo this.") },
+        text = { Text("This removes it, its photo and its history from the app. You can't undo this.") },
         confirmButton = { TextButton(onClick = { confirmDelete = false; if (state.deleteTool(tool.id)) onDeleted() }) {
             Text("Delete", color = MaterialTheme.colorScheme.error)
         } }, dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } })
@@ -347,7 +390,7 @@ internal fun JobToolsSection(state: ToolsState, job: Job) {
     Card(Modifier.fillMaxWidth().padding(bottom = 12.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
         Text("Tools here", color = UiInk, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium,
             modifier = Modifier.padding(start = 16.dp, top = 16.dp, end = 16.dp))
-        here.forEach { tool -> ToolRow(tool, Modifier) {
+        here.forEach { tool -> ToolRow(state, tool, Modifier) {
             FilledTonalButton(onClick = { state.moving = listOf(tool) }, contentPadding = PaddingValues(horizontal = 16.dp)) { Text("Move") }
         } }
         Row(Modifier.padding(horizontal = 16.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -397,7 +440,7 @@ private fun BringToolsSheet(state: ToolsState, jobs: List<Job>, job: Job, onDism
         LazyColumn(Modifier.weight(1f, fill = false), contentPadding = PaddingValues(vertical = 10.dp)) {
             items(elsewhere, key = { it.id }) { tool ->
                 val toggle = { picked = if (tool.id in picked) picked - tool.id else picked + tool.id }
-                ToolRow(tool.copy(description = placeNames[tool.placeId].orEmpty()), Modifier.clickable(onClick = toggle)) {
+                ToolRow(state, tool.copy(description = placeNames[tool.placeId].orEmpty()), Modifier.clickable(onClick = toggle)) {
                     Checkbox(tool.id in picked, onCheckedChange = { toggle() })
                 }
             }

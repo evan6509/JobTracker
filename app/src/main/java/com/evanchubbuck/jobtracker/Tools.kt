@@ -1,9 +1,11 @@
 package com.evanchubbuck.jobtracker
 
 import android.content.Context
+import android.graphics.Bitmap
 import androidx.annotation.DrawableRes
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
 import java.util.UUID
 
 /** Pictures come from scripts/tool_art.py. [key] is what gets saved, so never rename one. */
@@ -59,10 +61,14 @@ internal data class ToolPlace(val id: String = UUID.randomUUID().toString(), val
 /** Where a tool was, and when it got there. The name is kept because the place may be deleted later. */
 internal data class ToolStop(val placeId: String, val placeName: String, val at: Long)
 
-/** [stops] is newest first; the first one is where the tool is now. */
+/**
+ * [stops] is newest first; the first one is where the tool is now.
+ * [photo] is a file name in [ToolStore.photoDir], shown instead of [art] unless it's blank.
+ */
 internal data class Tool(
     val id: String = UUID.randomUUID().toString(), val name: String = "", val description: String = "",
-    val art: String = ToolArt.TOOLBOX.key, val stops: List<ToolStop> = emptyList()
+    val art: String = ToolArt.TOOLBOX.key, val stops: List<ToolStop> = emptyList(),
+    val photo: String = ""
 ) {
     val placeId: String get() = stops.firstOrNull()?.placeId.orEmpty()
 
@@ -109,6 +115,28 @@ internal class ToolStore(context: Context) {
 
     fun save(data: ToolData): Boolean = prefs.edit().putString("data", data.toJson().toString()).commit()
 
+    val photoDir = File(context.filesDir, "tool_photos")
+
+    /** Turns a camera or gallery copy into a small upright photo, removes the copy, and returns the new file's name. */
+    fun adoptPhoto(path: String): String? {
+        val target = File(photoDir.apply { mkdirs() }, "${UUID.randomUUID()}.jpg")
+        return try {
+            val full = checkNotNull(sampledBitmap(path))
+            val scale = minOf(1f, 1000f / maxOf(full.width, full.height))
+            val small = Bitmap.createScaledBitmap(full, (full.width * scale).toInt().coerceAtLeast(1), (full.height * scale).toInt().coerceAtLeast(1), true)
+            target.outputStream().use { check(small.compress(Bitmap.CompressFormat.JPEG, 85, it)) }
+            target.name
+        } catch (_: Exception) {
+            target.delete()
+            null
+        } finally { File(path).delete() }
+    }
+
+    /** Deletes photos no tool uses. Skipped if a damaged file was set aside, because it may still name them. */
+    fun cleanPhotos(used: Set<String>) {
+        if (!prefs.contains("data_unreadable")) photoDir.listFiles()?.filter { it.name !in used }?.forEach { it.delete() }
+    }
+
     /** Fixed ids, so the starting places stay the same until the first save. */
     private fun starter() = ToolData(listOf(
         ToolPlace("house", "House", PlaceKind.HOUSE.key),
@@ -121,13 +149,14 @@ internal fun ToolData.toJson() = JSONObject().put("version", 1)
         places.forEach { put(JSONObject().put("id", it.id).put("name", it.name).put("kind", it.kind)) }
     }).put("tools", JSONArray().apply { tools.forEach { put(it.toJson()) } })
 
-internal fun Tool.toJson() = JSONObject().put("id", id).put("name", name).put("description", description).put("art", art)
+internal fun Tool.toJson() = JSONObject().put("id", id).put("name", name).put("description", description).put("art", art).put("photo", photo)
     .put("stops", JSONArray().apply {
         stops.forEach { put(JSONObject().put("placeId", it.placeId).put("placeName", it.placeName).put("at", it.at)) }
     })
 
 internal fun JSONObject.toTool() = Tool(getString("id"), optString("name"), optString("description"), optString("art"),
-    getJSONArray("stops").objects().map { ToolStop(it.getString("placeId"), it.optString("placeName"), it.optLong("at")) })
+    getJSONArray("stops").objects().map { ToolStop(it.getString("placeId"), it.optString("placeName"), it.optLong("at")) },
+    optString("photo"))
 
 private fun JSONObject.toToolData() = ToolData(
     getJSONArray("places").objects().map { ToolPlace(it.getString("id"), it.optString("name"), it.optString("kind")) },

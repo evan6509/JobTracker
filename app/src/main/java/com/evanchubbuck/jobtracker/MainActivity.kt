@@ -463,7 +463,7 @@ class MainActivity : ComponentActivity() {
                 "share", "client_pdf" -> screen = "detail"
                 "progress" -> { discardProgressDraft(); screen = "detail" }
                 "recycle_bin" -> screen = "settings"
-                "tool" -> if (tools.draftChanged) tools.askDiscard = true else { tools.draft = null; screen = "tools" }
+                "tool" -> if (tools.draftChanged) tools.askDiscard = true else { tools.closeDraft(); screen = "tools" }
                 "places" -> if (tools.editingPlace != null) tools.editingPlace = null else screen = "tools"
                 "tools" -> if (tools.selection.isNotEmpty()) tools.selection = emptySet() else screen = "home"
                 "pdf" -> { screen = pdfReturnScreen; pdfPath = ""; pdfSubject = "" }
@@ -604,6 +604,12 @@ class MainActivity : ComponentActivity() {
             val adopted = path?.let { progress.adopt(it, photosDir) }
             if (adopted != null) setProgressPhotos(currentProgressPhotos() + adopted)
             else if (path != null) message = "The photo wasn't added. Try again."
+        }
+        val toolPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+            if (uri != null) scope.launch { tools.addPhoto(withContext(Dispatchers.IO) { copyPhoto(this@MainActivity, uri) }) }
+        }
+        val toolCamera = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+            if (result.resultCode == RESULT_OK) scope.launch { tools.addPhoto(result.data?.getStringExtra(PhotoCaptureActivity.PHOTO_PATH)) }
         }
         val photoCamera = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
             if (result.resultCode == RESULT_OK) result.data?.getStringExtra(PhotoCaptureActivity.PHOTO_PATH)?.let { path ->
@@ -770,8 +776,10 @@ class MainActivity : ComponentActivity() {
                         updateSnackbar.currentSnackbarData?.dismiss()
                         tools.edit(it); screen = "tool"
                     })
-                "tool" -> ToolEditScreen(tools, jobs, area, onSaved = { screen = "tools" },
-                    onDeleted = { tools.draft = null; screen = "tools" })
+                "tool" -> ToolEditScreen(tools, jobs, area,
+                    onTakePhoto = { toolCamera.launch(Intent(this@MainActivity, PhotoCaptureActivity::class.java)) },
+                    onPickPhoto = { toolPicker.launch("image/*") }, onViewPhoto = { photoPath = it }, onSaved = { screen = "tools" },
+                    onDeleted = { tools.closeDraft(); screen = "tools" })
                 "places" -> PlacesScreen(tools, area)
                 "requests" -> RequestsScreen(requests, requestsLoading, requestsError, requestAlertsOn, area,
                     onAlerts = {
@@ -912,7 +920,7 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        ToolsOverlays(tools, jobs, onDiscard = { tools.draft = null; screen = "tools" }) { text, before ->
+        ToolsOverlays(tools, jobs, onDiscard = { tools.closeDraft(); screen = "tools" }) { text, before ->
             updateSnackbar.currentSnackbarData?.dismiss()
             scope.launch {
                 if (updateSnackbar.showSnackbar(text, "Undo", duration = SnackbarDuration.Long) == SnackbarResult.ActionPerformed) tools.undoMove(before)

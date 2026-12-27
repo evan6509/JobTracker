@@ -2,6 +2,9 @@ package com.evanchubbuck.jobtracker
 
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.app.Activity
+import android.content.Intent
+import org.robolectric.Shadows.shadowOf
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.platform.ViewRootForTest
@@ -99,6 +102,36 @@ class ToolScreensTest {
         compose.onNodeWithText("Mark completed").performScrollTo().performClick()
         compose.onNodeWithText("3 tools still at this job", substring = true).assertExists()
         assertEquals(listOf("Miller deck", "Bathroom remodel"), JobStore(RuntimeEnvironment.getApplication()).jobs().map { it.title })
+    }
+
+    @Test
+    fun cameraPhotoReplacesThePictureUntilOneIsPicked() {
+        compose.onNodeWithText("Tools (0)").performClick()
+        compose.onNodeWithText("Add tool").performClick()
+        compose.onNodeWithText("Name").performTextInput("Miter saw")
+        compose.onNodeWithText("Take photo").performScrollTo().performClick()
+        val started = shadowOf(compose.activity).nextStartedActivityForResult
+        assertEquals(PhotoCaptureActivity::class.java.name, started.intent.component!!.className)
+        val file = File(compose.activity.filesDir, "photos").apply { mkdirs() }.let { File(it, "shot.jpg") }
+        val picture = Bitmap.createBitmap(900, 1200, Bitmap.Config.ARGB_8888).apply {
+            eraseColor(0xFFB08050.toInt())
+            Canvas(this).drawCircle(450f, 600f, 250f, android.graphics.Paint().apply { color = 0xFFD9473D.toInt() })
+        }
+        file.outputStream().use { picture.compress(Bitmap.CompressFormat.JPEG, 90, it) }
+        compose.runOnUiThread { shadowOf(compose.activity).receiveResult(started.intent, Activity.RESULT_OK,
+            Intent().putExtra(PhotoCaptureActivity.PHOTO_PATH, file.path)) }
+        fun seen() = compose.onAllNodesWithContentDescription("Your photo").fetchSemanticsNodes().isNotEmpty()
+        compose.waitUntil(10_000) { seen() }
+        shot("photo_editor")
+        compose.onNodeWithText("Add tool").performClick()
+        compose.waitUntil(10_000) { seen() }
+        shot("photo_list")
+        assertTrue(saved().tools.single().photo.isNotBlank())
+
+        compose.onNodeWithText("Miter saw").performClick()
+        compose.onNodeWithContentDescription("Hammer").performScrollTo().performClick()
+        compose.onNodeWithText("Save").performClick()
+        assertEquals("" to "hammer", saved().tools.single().let { it.photo to it.art })
     }
 
     @Test
