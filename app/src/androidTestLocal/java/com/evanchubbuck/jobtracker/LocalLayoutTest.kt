@@ -1,15 +1,24 @@
 package com.evanchubbuck.jobtracker
 
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.ColorScheme
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
+import androidx.core.graphics.ColorUtils
 import com.evanchubbuck.jobtracker.ui.theme.JobTrackerTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -141,5 +150,39 @@ class LocalLayoutTest {
         middle.performCustomAccessibilityActionWithLabel("Move to top")
         middle.performCustomAccessibilityActionWithLabel("Delete job")
         assertEquals(listOf("move 1 0", "move 1 2", "move 1 0", "confirm 1"), events)
+    }
+
+    @Test fun changingThemeKeepsBoardAndDetailTextReadable() {
+        val dark = mutableStateOf(false)
+        lateinit var colors: ColorScheme
+        var planning = Color.Unspecified
+        ui.setContent {
+            JobTrackerTheme(darkTheme = dark.value) {
+                val scheme = MaterialTheme.colorScheme
+                val planningInk = planningColor()
+                SideEffect { colors = scheme; planning = planningInk }
+                Surface(color = UiCanvas) { details() }
+            }
+        }
+
+        fun checkContrast(ink: Color, background: Color) {
+            val ratio = ColorUtils.calculateContrast(ink.toArgb(), background.toArgb())
+            assertTrue("Contrast $ratio for $ink on $background", ratio >= 4.5)
+        }
+        for (night in listOf(false, true, false)) {
+            ui.runOnIdle { dark.value = night }
+            ui.waitForIdle()
+            assertEquals(night, colors.background.luminance() < 0.5f)
+            for (background in listOf(colors.surface, colors.background)) {
+                checkContrast(colors.onSurface, background)
+                checkContrast(colors.onSurfaceVariant, background)
+                for (status in listOf(colors.primary, planning, colors.onSurfaceVariant)) {
+                    checkContrast(status, status.copy(alpha = 0.12f).compositeOver(background))
+                }
+            }
+            checkContrast(colors.onPrimary, colors.primary)
+            checkContrast(colors.onSecondaryContainer, colors.secondaryContainer)
+            checkContrast(colors.onSurface, colors.surfaceContainerLow)
+        }
     }
 }
