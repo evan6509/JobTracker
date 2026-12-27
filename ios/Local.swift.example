@@ -1,0 +1,4 @@
+/// Copy this file to JobTracker/Local.swift and fill in your own server. That copy stays out of GitHub.
+enum Local {
+    static let server = "https://your-server.example"
+}

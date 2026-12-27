@@ -1,0 +1,16 @@
+<svg width="48" height="48" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48">
+<path d="M11,0h26a11,11 0 0 1 11,11v26a11,11 0 0 1 -11,11h-26a11,11 0 0 1 -11,-11v-26a11,11 0 0 1 11,-11z" fill="#D3EEDF"/>
+<g transform="translate(4.8 4.8) scale(.8)">
+<g transform="rotate(0 24 24)">
+<path d="M3,23H23V13H33L38.5,22L45,24.5V35H3z" fill="#2F7DC1"/>
+<path d="M26,16H31.4L35,22H26z" fill="#D9F0FF"/>
+<path d="M5,26.5H21" fill="none" stroke="#8EC1EA" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M43,26h1.4a0.6,0.6 0 0 1 0.6,0.6v2.4a0.6,0.6 0 0 1 -0.6,0.6h-1.4a0.6,0.6 0 0 1 -0.6,-0.6v-2.4a0.6,0.6 0 0 1 0.6,-0.6z" fill="#FFC02E"/>
+<path d="M3.2,32.5h41.6a1.2,1.2 0 0 1 1.2,1.2v0.6a1.2,1.2 0 0 1 -1.2,1.2h-41.6a1.2,1.2 0 0 1 -1.2,-1.2v-0.6a1.2,1.2 0 0 1 1.2,-1.2z" fill="#263238"/>
+<path d="M6.9,35.5a5.6,5.6 0 1 0 11.2,0a5.6,5.6 0 1 0 -11.2,0z" fill="#263238"/>
+<path d="M10.2,35.5a2.3,2.3 0 1 0 4.6,0a2.3,2.3 0 1 0 -4.6,0z" fill="#D5DEE3"/>
+<path d="M29.4,35.5a5.6,5.6 0 1 0 11.2,0a5.6,5.6 0 1 0 -11.2,0z" fill="#263238"/>
+<path d="M32.7,35.5a2.3,2.3 0 1 0 4.6,0a2.3,2.3 0 1 0 -4.6,0z" fill="#D5DEE3"/>
+</g>
+</g>
+</svg>
