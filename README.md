@@ -56,7 +56,7 @@ Tools stay on this phone and are not part of phone sync, QR codes, or PDFs. The 
 
 ## Job videos
 
-In a job's **Photos and videos** step, record a video or choose some from the phone, then tap one to play it. The app keeps a copy shrunk to 720p with its location removed. Videos stay on this phone and are not part of phone sync, QR codes, PDFs, or client updates.
+In a job's **Photos and videos** step, record a video or choose some from the phone, then tap one to play it. The app keeps a copy shrunk to 720p with its location removed. Videos stay on this phone and are not part of phone sync, QR codes, or PDFs. A client sees one only when you add it to an update.
 
 ## Job site addresses
 
