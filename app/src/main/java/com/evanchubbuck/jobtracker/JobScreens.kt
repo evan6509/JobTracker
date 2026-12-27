@@ -63,7 +63,7 @@ internal fun HomeScreen(jobs: List<Job>, draftCount: Int, modifier: Modifier, on
     onOpen: (String) -> Unit, onNavigate: (String) -> Unit, onScan: () -> Unit, onSync: () -> Unit,
     onReorder: (Int, Int) -> Unit, onDeleteJob: (String) -> Unit,
     onDeleteJobImmediately: (String) -> Unit, instantDeleteOnLongSwipe: Boolean) {
-    val visible = jobs.filter { it.state != Job.COMPLETED }.sortedBy { it.priority }
+    val visible = remember(jobs) { jobs.filter { it.state != Job.COMPLETED }.sortedBy { it.priority } }
     val preview = previewUi
     val inset = if (preview) 0.dp else 20.dp
     Column(modifier.padding(inset)) {
@@ -106,6 +106,9 @@ internal fun HomeScreen(jobs: List<Job>, draftCount: Int, modifier: Modifier, on
                         else if (preview) planningColor()
                         else if (UiCanvas.luminance() > 0.5f) Color(0xFF805800) else amber
                     val shape = RoundedCornerShape(16.dp)
+                    val actions = if (preview) Modifier.jobCardActions(index, visible.lastIndex, onReorder) {
+                        onDeleteJob(job.id)
+                    } else Modifier
                     SwipeDeleteContainer("Delete job", instantDeleteOnLongSwipe,
                         onDelete = { onDeleteJob(job.id) },
                         onDeleteImmediately = { onDeleteJobImmediately(job.id) },
@@ -121,7 +124,7 @@ internal fun HomeScreen(jobs: List<Job>, draftCount: Int, modifier: Modifier, on
                                     if (drag > threshold && currentIndex < currentLast) { reorder(currentIndex, currentIndex + 1); drag = 0f }
                                     else if (drag < -threshold && currentIndex > 0) { reorder(currentIndex, currentIndex - 1); drag = 0f }
                                 }
-                            }.clickable { onOpen(job.id) },
+                            }.then(actions).clickable { onOpen(job.id) },
                             shape = shape, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
                             JobCardContent(job, border, onNavigate)
                         }

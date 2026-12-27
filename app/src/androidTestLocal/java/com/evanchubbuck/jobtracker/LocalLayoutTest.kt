@@ -11,6 +11,7 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import com.evanchubbuck.jobtracker.ui.theme.JobTrackerTheme
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -91,5 +92,54 @@ class LocalLayoutTest {
                 assertTrue("$label broke mid-word", label[result.getLineStart(line) - 1].isWhitespace())
             }
         }
+    }
+
+    @Composable
+    private fun board(jobs: List<Job>, events: MutableList<String>) {
+        HomeScreen(jobs, 1, Modifier.fillMaxSize(), onNew = {}, onDrafts = {},
+            onOpen = { events.add("open $it") }, onNavigate = { events.add("navigate $it") },
+            onScan = {}, onSync = {}, onReorder = { from, to -> events.add("move $from $to") },
+            onDeleteJob = { events.add("confirm $it") }, onDeleteJobImmediately = { error("Skipped confirmation") },
+            instantDeleteOnLongSwipe = true)
+    }
+
+    @Test fun largeBoardWrapsCountsAndOpensTheLastVisibleJobByPriority() {
+        val jobs = List(10_000) { i ->
+            Job(id = "id$i", title = "Work $i", priority = i,
+                state = if (i == 0) Job.ACTIVE else Job.PLANNED)
+        }.reversed() + Job(title = "Finished", priority = -1, state = Job.COMPLETED)
+        val events = mutableListOf<String>()
+        screen(dark = true) { board(jobs, events) }
+        assertEquals(1, layout("1 active").lineCount)
+        assertEquals(1, layout("9999 planning").lineCount)
+        ui.onNodeWithText("Finished").assertDoesNotExist()
+        val list = ui.onNode(hasScrollToIndexAction())
+        list.performScrollToIndex(1)
+        ui.onNodeWithText("Work 0").assertIsDisplayed()
+        list.performScrollToIndex(10_000)
+        ui.onNodeWithText("Work 9999").assertIsDisplayed().performSemanticsAction(SemanticsActions.OnClick)
+        assertEquals(listOf("open id9999"), events)
+    }
+
+    @Test fun compactBoardKeepsDetailsAndNavigationLegibleAndIndependent() {
+        val events = mutableListOf<String>()
+        screen { board(listOf(job), events) }
+        ui.onNode(hasScrollToIndexAction()).performScrollToIndex(1)
+        assertEquals(1, layout("View details").lineCount)
+        ui.onNodeWithText("Navigate").performScrollTo().assertIsDisplayed().performSemanticsAction(SemanticsActions.OnClick)
+        ui.onNodeWithText(job.title).performSemanticsAction(SemanticsActions.OnClick)
+        assertEquals(listOf("navigate ${job.address}", "open test"), events)
+    }
+
+    @Test fun tabletCardsOfferAccessibleReorderingAndConfirmedDeletion() {
+        val events = mutableListOf<String>()
+        val jobs = List(3) { i -> Job(id = "$i", title = "Task $i", priority = i) }
+        screen(width = 840, height = 960, scale = 1f) { board(jobs, events) }
+        val middle = ui.onNodeWithText("Task 1")
+        middle.performCustomAccessibilityActionWithLabel("Move up")
+        middle.performCustomAccessibilityActionWithLabel("Move down")
+        middle.performCustomAccessibilityActionWithLabel("Move to top")
+        middle.performCustomAccessibilityActionWithLabel("Delete job")
+        assertEquals(listOf("move 1 0", "move 1 2", "move 1 0", "confirm 1"), events)
     }
 }

@@ -15,7 +15,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -24,11 +28,11 @@ import java.util.Locale
 
 @Composable
 internal fun JobBoardHeading(jobs: List<Job>, onNew: () -> Unit) {
-    val active = jobs.count { it.state == Job.ACTIVE }
+    val active = remember(jobs) { jobs.count { it.state == Job.ACTIVE } }
     Column(Modifier.padding(top = 14.dp, bottom = 8.dp)) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("Your jobs", Modifier.weight(1f), color = UiInk, style = MaterialTheme.typography.headlineLarge,
+        FlowRow(Modifier.fillMaxWidth(), itemVerticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("Your jobs", Modifier.semantics { heading() }, color = UiInk, style = MaterialTheme.typography.headlineLarge,
                 fontWeight = FontWeight.Bold, letterSpacing = (-0.8).sp)
             if (jobs.isNotEmpty()) NewJobButton(onNew)
         }
@@ -43,7 +47,7 @@ internal fun JobBoardHeading(jobs: List<Job>, onNew: () -> Unit) {
             }
         } else {
             Spacer(Modifier.height(6.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 StatusLabel("$active active", MaterialTheme.colorScheme.primary)
                 StatusLabel("${jobs.size - active} planning", planningColor())
             }
@@ -111,12 +115,26 @@ private fun RowScope.BoardAction(label: String, icon: Int, onClick: () -> Unit) 
     }
 }
 
+internal fun Modifier.jobCardActions(index: Int, lastIndex: Int, onReorder: (Int, Int) -> Unit,
+    onDelete: () -> Unit): Modifier = semantics {
+    customActions = buildList {
+        fun move(label: String, to: Int) {
+            add(CustomAccessibilityAction(label) { onReorder(index, to); true })
+        }
+        if (index > 0) move("Move up", index - 1)
+        if (index < lastIndex) move("Move down", index + 1)
+        if (index > 0) move("Move to top", 0)
+        add(CustomAccessibilityAction("Delete job") { onDelete(); true })
+    }
+}
+
 @Composable
 internal fun JobCardActions(job: Job, onNavigate: (String) -> Unit) {
     val primary = MaterialTheme.colorScheme.primary
     HorizontalDivider(Modifier.padding(top = 14.dp, bottom = 10.dp))
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+    FlowRow(Modifier.fillMaxWidth(), itemVerticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
             Text("View details", color = primary, style = MaterialTheme.typography.labelLarge,
                 fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f, fill = false))
             Spacer(Modifier.width(6.dp))
