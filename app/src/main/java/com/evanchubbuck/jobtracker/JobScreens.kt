@@ -57,7 +57,7 @@ internal fun HomeScreen(jobs: List<Job>, draftCount: Int, modifier: Modifier, on
     onOpen: (String) -> Unit, onNavigate: (String) -> Unit, onScan: () -> Unit, onSync: () -> Unit,
     onReorder: (Int, Int) -> Unit, onDeleteJob: (String) -> Unit,
     onDeleteJobImmediately: (String) -> Unit, instantDeleteOnLongSwipe: Boolean,
-    requestCount: Int? = null, onRequests: () -> Unit = {}) {
+    requestCount: Int? = null, onRequests: () -> Unit = {}, toolTotal: Int = 0, onTools: () -> Unit = {}) {
     val visible = jobs.filter { it.state != Job.COMPLETED }.sortedBy { it.priority }
     Column(modifier.padding(20.dp)) {
         Text("Your jobs", color = UiInk, style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
@@ -69,6 +69,10 @@ internal fun HomeScreen(jobs: List<Job>, draftCount: Int, modifier: Modifier, on
         // Shown once a server is set up, because requests come from it.
         if (requestCount != null) OutlinedButton(onClick = onRequests, modifier = Modifier.fillMaxWidth().padding(top = 10.dp)) {
             Text("Estimate requests ($requestCount)")
+        }
+        OutlinedButton(onClick = onTools, modifier = Modifier.fillMaxWidth().padding(top = 10.dp)) {
+            ToolPicture(R.drawable.tool_toolbox, 24.dp)
+            Text("Tools ($toolTotal)", modifier = Modifier.padding(start = 8.dp))
         }
         Spacer(Modifier.height(20.dp))
         if (visible.isEmpty()) {

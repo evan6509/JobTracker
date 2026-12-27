@@ -116,6 +116,7 @@ class MainActivity : ComponentActivity() {
         val progressPhotos = currentProgressPhotos()
         fun setProgressPhotos(paths: List<String>) { progressPhotosRaw = paths.joinToString("\n") }
         val sync = remember { WifiDirectSync(this, store) }
+        val tools = rememberToolsState()
         val releaseUpdatesEnabled = remember { resources.getBoolean(R.bool.release_updates_enabled) }
         val installedVersion = remember {
             runCatching { packageManager.getPackageInfo(packageName, 0).versionName.orEmpty() }.getOrDefault("")
@@ -462,6 +463,9 @@ class MainActivity : ComponentActivity() {
                 "share", "client_pdf" -> screen = "detail"
                 "progress" -> { discardProgressDraft(); screen = "detail" }
                 "recycle_bin" -> screen = "settings"
+                "tool" -> if (tools.draftChanged) tools.askDiscard = true else { tools.draft = null; screen = "tools" }
+                "places" -> if (tools.editingPlace != null) tools.editingPlace = null else screen = "tools"
+                "tools" -> if (tools.selection.isNotEmpty()) tools.selection = emptySet() else screen = "home"
                 "pdf" -> { screen = pdfReturnScreen; pdfPath = ""; pdfSubject = "" }
                 else -> screen = "home"
             }
@@ -758,7 +762,17 @@ class MainActivity : ComponentActivity() {
                     }, onDeleteJob = { deleteJobId = it }, onDeleteJobImmediately = { deleteSavedJob(it) },
                     instantDeleteOnLongSwipe = instantDeleteOnLongSwipe,
                     requestCount = if (isServerUrl(serverUrl) && serverKey.isNotBlank()) requests.size else null,
-                    onRequests = { screen = "requests"; loadRequests() })
+                    onRequests = { screen = "requests"; loadRequests() },
+                    toolTotal = tools.data.tools.size, onTools = { screen = "tools" })
+                "tools" -> ToolsScreen(tools, jobs, area, onAdd = { tools.newTool(tools.data.places.first()); screen = "tool" },
+                    onPlaces = { tools.selection = emptySet(); screen = "places" }, onOpen = {
+                        // An Undo after this would be reversed again by saving the older copy in the editor.
+                        updateSnackbar.currentSnackbarData?.dismiss()
+                        tools.edit(it); screen = "tool"
+                    })
+                "tool" -> ToolEditScreen(tools, jobs, area, onSaved = { screen = "tools" },
+                    onDeleted = { tools.draft = null; screen = "tools" })
+                "places" -> PlacesScreen(tools, area)
                 "requests" -> RequestsScreen(requests, requestsLoading, requestsError, requestAlertsOn, area,
                     onAlerts = {
                         if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) !=
@@ -828,6 +842,7 @@ class MainActivity : ComponentActivity() {
                         if (serverReady || logs.isNotEmpty()) ProgressSection(logs, uploadingJobId == job.id, linkOn, changingLink,
                             onPost = { openProgress(job) }, onRetry = { uploadPending(job) }, onPhoto = { photoPath = it },
                             onSendLink = { changeClientLink(job, true) }, onLinkOff = { linkOffJobId = job.id })
+                        JobToolsSection(tools, job)
                     }
                 }
                 "progress" -> jobs.firstOrNull { it.id == selectedId }?.let { job ->
@@ -897,6 +912,16 @@ class MainActivity : ComponentActivity() {
             }
         }
 
+        ToolsOverlays(tools, jobs, onDiscard = { tools.draft = null; screen = "tools" }) { text, before ->
+            updateSnackbar.currentSnackbarData?.dismiss()
+            scope.launch {
+                if (updateSnackbar.showSnackbar(text, "Undo", duration = SnackbarDuration.Long) == SnackbarResult.ActionPerformed) tools.undoMove(before)
+            }
+        }
+        /** Added to the questions asked before a job goes away. */
+        fun toolsLeft(jobId: String) = tools.toolsAt(jobPlaceId(jobId)).size.let {
+            if (it == 0) "" else "\n\n${toolCount(it)} still at this job. You can move ${if (it == 1) "it" else "them"} from Tools."
+        }
         activateId?.let { id ->
             val previous = jobs.firstOrNull { it.state == Job.ACTIVE && it.id != id }
             AlertDialog(onDismissRequest = { activateId = null }, title = { Text(if (previous == null) "Activate this job now?" else "Make this the active job?") },
@@ -911,7 +936,7 @@ class MainActivity : ComponentActivity() {
             dismissButton = { TextButton(onClick = { deleteDraftId = null }) { Text("Cancel") } }) }
         if (clearAllData) AlertDialog(onDismissRequest = { clearAllData = false },
             title = { Text("Clear all JobTracker data?") },
-            text = { Text("This erases all jobs, drafts, the Recycle bin, photos saved in JobTracker, material prices, settings, and app permissions on this phone. Copies exported elsewhere remain." +
+            text = { Text("This erases all jobs, drafts, the Recycle bin, photos saved in JobTracker, material prices, tools, settings, and app permissions on this phone. Copies exported elsewhere remain." +
                 (if (serverReady) " Client pages stay online, so turn off their links first if you don't want them." else "") + " The app will close.") },
             confirmButton = { TextButton(onClick = {
                 clearAllData = false
@@ -922,12 +947,12 @@ class MainActivity : ComponentActivity() {
             }) { Text("Clear all data") } },
             dismissButton = { TextButton(onClick = { clearAllData = false }) { Text("Cancel") } })
         completeId?.let { id -> AlertDialog(onDismissRequest = { completeId = null }, title = { Text("Mark job completed?") },
-            text = { Text("It will move to History and can be restored later.") },
+            text = { Text("It will move to History and can be restored later." + toolsLeft(id)) },
             confirmButton = { TextButton(onClick = { setState(id, Job.COMPLETED); completeId = null; screen = "home" }) { Text("Complete") } },
             dismissButton = { TextButton(onClick = { completeId = null }) { Text("Cancel") } }) }
         deleteJobId?.let { id -> AlertDialog(onDismissRequest = { deleteJobId = null },
             title = { Text("Delete ${jobs.firstOrNull { it.id == id }?.label ?: "job"}?") },
-            text = { Text("This moves the job, its materials, prices, and photos to the Recycle bin in Settings. You can restore it later.") },
+            text = { Text("This moves the job, its materials, prices, and photos to the Recycle bin in Settings. You can restore it later." + toolsLeft(id)) },
             confirmButton = { TextButton(onClick = { deleteSavedJob(id); deleteJobId = null }) { Text("Delete", color = MaterialTheme.colorScheme.error) } },
             dismissButton = { TextButton(onClick = { deleteJobId = null }) { Text("Cancel") } }) }
         linkOffJobId?.let { id -> AlertDialog(onDismissRequest = { linkOffJobId = null },

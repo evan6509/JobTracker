@@ -1,0 +1,132 @@
+package com.evanchubbuck.jobtracker
+
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.platform.ViewRootForTest
+import org.junit.Assert.*
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.ExternalResource
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import java.io.File
+
+/** Drives the real app from the home screen. Set TOOL_SCREENSHOTS to a folder to save pictures of each step. */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [28], qualifiers = "w411dp-h860dp-xhdpi")
+class ToolScreensTest {
+    @get:Rule(order = 0)
+    val savedJobs = object : ExternalResource() {
+        override fun before() = JobStore(RuntimeEnvironment.getApplication()).saveJobs(listOf(
+            Job(id = "deck", title = "Miller deck", clients = listOf(Person("Ann")), state = Job.ACTIVE, address = "12 Oak St"),
+            Job(id = "bath", title = "Bathroom remodel", clients = listOf(Person("Bo")), priority = 1)))
+    }
+    @get:Rule(order = 1)
+    val compose = createAndroidComposeRule<MainActivity>()
+
+    private fun saved() = ToolStore(RuntimeEnvironment.getApplication()).load()
+    private fun placeOf(name: String) = saved().tools.first { it.name == name }.placeId
+
+    private fun shot(name: String) {
+        val folder = System.getenv("TOOL_SCREENSHOTS") ?: return
+        compose.waitForIdle()
+        val image = Bitmap.createBitmap(822, 1720, Bitmap.Config.ARGB_8888)
+        // Sheets and dialogs are windows of their own, drawn over the screen.
+        compose.onAllNodes(isRoot()).fetchSemanticsNodes().forEach { node ->
+            val view = (node.root as ViewRootForTest).view.rootView
+            val spot = IntArray(2).also(view::getLocationOnScreen)
+            compose.runOnUiThread { view.draw(Canvas(image).apply { translate(spot[0].toFloat(), spot[1].toFloat()) }) }
+        }
+        File(folder, "$name.png").outputStream().use { image.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
+    private fun add(name: String, description: String = "") {
+        compose.onNodeWithText("Add tool").performClick()
+        compose.onNodeWithText("Name").performTextInput(name)
+        if (description.isNotBlank()) compose.onNodeWithText("Description").performTextInput(description)
+        shot("editor")
+        compose.onNodeWithText("Add tool").performClick()
+    }
+
+    @Test
+    fun addMoveUndoAndBringToAJob() {
+        shot("home")
+        compose.onNodeWithText("Tools (0)").performClick()
+        shot("empty")
+        add("Cordless drill", "DeWalt 20V, two batteries")
+        add("Circular saw", "7 1/4 inch")
+        add("Step ladder", "8 ft")
+        assertEquals(listOf("drill", "circular_saw", "ladder"), saved().tools.map { it.art })
+
+        // One tool: Move, then the place.
+        compose.onAllNodesWithText("Move")[1].performClick()
+        shot("move")
+        compose.onAllNodesWithText("Truck").onLast().performClick()
+        assertEquals("truck", placeOf("Cordless drill"))
+        compose.onNodeWithText("Undo").performClick()
+        compose.waitForIdle()
+        assertEquals("house", placeOf("Cordless drill"))
+
+        // Several tools to a job.
+        compose.onNodeWithText("Circular saw").performTouchInput { longClick() }
+        compose.onNodeWithText("Step ladder").performClick()
+        shot("select")
+        compose.onNodeWithText("2 selected").assertExists()
+        compose.onNodeWithText("Move").performClick()
+        compose.onNodeWithText("Miller deck").performClick()
+        assertEquals("job:deck", placeOf("Circular saw"))
+        assertEquals("job:deck", placeOf("Step ladder"))
+        assertEquals("house", placeOf("Cordless drill"))
+        shot("tools")
+
+        // From the job's page.
+        compose.onNodeWithText("‹ Back").performClick()
+        compose.onNodeWithText("Miller deck").performClick()
+        compose.onNodeWithText("Bring tools here").performScrollTo().performClick()
+        compose.onNodeWithText("Cordless drill").performClick()
+        shot("bring")
+        compose.onNodeWithText("Bring 1 tool").performClick()
+        compose.waitForIdle()
+        assertEquals("job:deck", placeOf("Cordless drill"))
+        shot("job")
+
+        compose.onNodeWithText("Mark completed").performScrollTo().performClick()
+        compose.onNodeWithText("3 tools still at this job", substring = true).assertExists()
+        assertEquals(listOf("Miller deck", "Bathroom remodel"), JobStore(RuntimeEnvironment.getApplication()).jobs().map { it.title })
+    }
+
+    @Test
+    fun editingAsksBeforeLosingChangesAndPlacesCanBeAdded() {
+        compose.onNodeWithText("Tools (0)").performClick()
+        add("Hammer")
+        compose.onNodeWithText("Hammer").performClick()
+        compose.onNodeWithText("Name").performTextReplacement("Framing hammer")
+        compose.onNodeWithText("‹ Back").performClick()
+        compose.onNodeWithText("Leave without saving?").assertExists()
+        compose.onNodeWithText("Keep editing").performClick()
+        compose.onNodeWithText("Save").performClick()
+        assertEquals("Framing hammer", saved().tools.single().name)
+
+        compose.onNodeWithText("Edit places").performClick()
+        shot("places")
+        compose.onNodeWithText("Add place").performClick()
+        compose.onNodeWithText("Name").performTextInput("White van")
+        shot("place")
+        compose.onNodeWithText("Save").performClick()
+        assertEquals("White van", saved().places.last().name)
+        compose.onNodeWithText("House").performClick()
+        compose.onNodeWithText("To delete this place, move its 1 tool first.").assertExists()
+        compose.onNodeWithText("‹ Back").performClick()
+        compose.onNodeWithText("‹ Back").performClick()
+        compose.onNodeWithText("Framing hammer").performClick()
+        compose.onNodeWithText("Delete tool").performScrollTo().performClick()
+        compose.onNodeWithText("Delete").performClick()
+        assertTrue(saved().tools.isEmpty())
+    }
+}
