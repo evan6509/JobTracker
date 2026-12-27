@@ -1,13 +1,26 @@
 package com.evanchubbuck.jobtracker
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import java.text.SimpleDateFormat
@@ -56,7 +69,7 @@ internal fun ProgressSection(logs: List<ProgressLog>, uploading: Boolean, linkOn
                 LinearProgressIndicator(progress = { log.percent / 100f }, modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp))
                 if (log.notes.isNotBlank()) Text(log.notes, color = UiInk)
                 if (log.photos.isNotEmpty()) Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    log.photos.take(4).forEach { PhotoImage(it, Modifier.size(64.dp).clickable { onPhoto(it) }) }
+                    log.photos.take(4).forEach { MediaThumb(it, Modifier.size(64.dp).clickable { onPhoto(it) }) }
                     if (log.photos.size > 4) Text("+${log.photos.size - 4}", color = muted, modifier = Modifier.align(Alignment.CenterVertically))
                 }
                 if (!log.uploaded) Text("Not sent yet", color = muted, style = MaterialTheme.typography.bodySmall)
@@ -65,34 +78,82 @@ internal fun ProgressSection(logs: List<ProgressLog>, uploading: Boolean, linkOn
     }
 }
 
-/** Write today's update: notes, percent complete and photos. */
+/** Write today's update: notes, percent complete, photos and videos. */
 @Composable
-internal fun ProgressPostScreen(job: Job, date: String, notes: String, percent: Int, photos: List<String>, modifier: Modifier,
-                                onNotes: (String) -> Unit, onPercent: (Int) -> Unit, onPickPhotos: () -> Unit,
-                                onTakePhoto: () -> Unit, onRemovePhoto: (String) -> Unit, onPhoto: (String) -> Unit,
-                                onPost: () -> Unit) {
+internal fun ProgressPostScreen(job: Job, date: String, notes: String, percent: Int, media: List<String>, saved: List<String>, savingVideos: Int,
+                                modifier: Modifier, onNotes: (String) -> Unit, onPercent: (Int) -> Unit, onUseSaved: (List<String>) -> Unit,
+                                onPickPhotos: () -> Unit, onTakePhoto: () -> Unit, onPickVideos: () -> Unit, onRecordVideo: () -> Unit,
+                                onRemove: (String) -> Unit, onOpen: (String) -> Unit, onPost: () -> Unit) {
+    var choosing by rememberSaveable { mutableStateOf(false) }
+    val room = UPDATE_MEDIA_MAX - media.size - savingVideos
     Column(modifier.verticalScroll(rememberScrollState()).padding(20.dp)) {
         PageTitle("Today's update", "${job.label} · ${displayLogDate(date)}")
         Text("Percent complete: $percent%", color = UiInk, fontWeight = FontWeight.SemiBold)
         Slider(value = percent.toFloat(), onValueChange = { onPercent(it.roundToInt()) }, valueRange = 0f..100f, steps = 19)
         OutlinedTextField(notes, onNotes, label = { Text("What got done today?") }, minLines = 4,
             modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp))
-        Text("Photos", color = UiInk, fontWeight = FontWeight.SemiBold)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(vertical = 8.dp)) {
-            OutlinedButton(onClick = onTakePhoto, enabled = photos.size < 10) { Text("Take photo") }
-            OutlinedButton(onClick = onPickPhotos, enabled = photos.size < 10) { Text("Choose photos") }
+        Text("Photos and videos", color = UiInk, fontWeight = FontWeight.SemiBold)
+        Text("${media.size} of $UPDATE_MEDIA_MAX", color = muted, style = MaterialTheme.typography.bodySmall)
+        if (saved.isNotEmpty()) FilledTonalButton(onClick = { choosing = true }, enabled = room > 0,
+            modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) { Text("Use ones saved in this job") }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 4.dp)) {
+            OutlinedButton(onClick = onTakePhoto, enabled = room > 0, modifier = Modifier.weight(1f)) { Text("Take photo") }
+            OutlinedButton(onClick = onPickPhotos, enabled = room > 0, modifier = Modifier.weight(1f)) { Text("Choose photos") }
         }
-        photos.forEachIndexed { index, path ->
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(bottom = 8.dp)) {
+            OutlinedButton(onClick = onRecordVideo, enabled = room > 0, modifier = Modifier.weight(1f)) { Text("Record video") }
+            OutlinedButton(onClick = onPickVideos, enabled = room > 0, modifier = Modifier.weight(1f)) { Text("Choose videos") }
+        }
+        media.forEachIndexed { index, path ->
             Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                PhotoImage(path, Modifier.size(72.dp).clickable { onPhoto(path) })
-                Text("Photo ${index + 1}", color = UiInk, modifier = Modifier.weight(1f).padding(start = 12.dp))
-                TextButton(onClick = { onRemovePhoto(path) }) { Text("Remove") }
+                MediaThumb(path, Modifier.size(72.dp).clickable { onOpen(path) })
+                Text("${if (isVideo(path)) "Video" else "Photo"} ${index + 1}", color = UiInk, modifier = Modifier.weight(1f).padding(start = 12.dp))
+                TextButton(onClick = { onRemove(path) }) { Text("Remove") }
             }
         }
-        if (photos.size >= 10) Text("Up to 10 photos per day.", color = muted)
+        if (savingVideos > 0) Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 8.dp)) {
+            CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+            Text(if (savingVideos == 1) "  Getting your video ready…" else "  Getting $savingVideos videos ready…", color = muted)
+        }
+        if (room <= 0) Text("That's the most one update can hold.", color = muted)
         Spacer(Modifier.height(16.dp))
-        Button(onClick = onPost, modifier = Modifier.fillMaxWidth()) { Text("Post update") }
+        Button(onClick = onPost, enabled = savingVideos == 0, modifier = Modifier.fillMaxWidth()) { Text("Post update") }
         Text("Your client sees this on the job's link, along with every earlier update. Posting again today replaces today's update.",
             color = muted, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp))
+    }
+    if (choosing) SavedMediaSheet(saved, media, room, onDismiss = { choosing = false }) { choosing = false; onUseSaved(it) }
+}
+
+/** Pick from the job's own photos and videos. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SavedMediaSheet(saved: List<String>, media: List<String>, room: Int, onDismiss: () -> Unit, onUse: (List<String>) -> Unit) {
+    var picked by remember { mutableStateOf(emptyList<String>()) }
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = MaterialTheme.colorScheme.surface) {
+        Column(Modifier.padding(horizontal = 20.dp)) {
+            Text("Saved in this job", color = UiInk, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+            Text(if (picked.size >= room) "That's all this update has room for." else "Tap the ones your client should see.", color = muted,
+                modifier = Modifier.padding(bottom = 12.dp))
+            LazyVerticalGrid(GridCells.Fixed(3), Modifier.weight(1f, fill = false), horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                itemsIndexed(saved, key = { _, path -> path }) { index, path ->
+                    val added = alreadyInUpdate(path, media)
+                    val on = path in picked
+                    Box(Modifier.aspectRatio(1f).clip(RoundedCornerShape(10.dp))
+                        .toggleable(on, enabled = !added && (on || picked.size < room), role = Role.Checkbox) { picked = if (on) picked - path else picked + path }
+                        .semantics { contentDescription = "Saved ${if (isVideo(path)) "video" else "photo"} ${index + 1}" }) {
+                        MediaThumb(path, Modifier.fillMaxSize().alpha(if (added) 0.4f else 1f))
+                        if (added) Text("Added", color = Color.White, style = MaterialTheme.typography.labelMedium, modifier = Modifier.align(Alignment.BottomCenter)
+                            .padding(6.dp).background(Color.Black.copy(alpha = 0.6f), RoundedCornerShape(6.dp)).padding(horizontal = 8.dp, vertical = 2.dp))
+                        else Checkbox(on, null, Modifier.align(Alignment.TopEnd).padding(6.dp)
+                            .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.8f), RoundedCornerShape(4.dp)))
+                    }
+                }
+            }
+            Button(onClick = { onUse(picked) }, enabled = picked.isNotEmpty(), modifier = Modifier.fillMaxWidth().padding(vertical = 16.dp)) {
+                Text(if (picked.isEmpty()) "Pick photos or videos" else "Add ${picked.size}")
+            }
+        }
     }
 }

@@ -9,14 +9,22 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.OutputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.security.SecureRandom
+import java.util.UUID
 import java.util.zip.CRC32
+
+/** Photos and videos in one update. The server has the same limit. */
+internal const val UPDATE_MEDIA_MAX = 25
+internal const val UPDATE_VIDEO_BYTES = 25L * 1024 * 1024
 
 /** One contractor update per job per day; posting again the same day replaces it. */
 internal data class ProgressLog(
-    val date: String, val notes: String, val percent: Int, val photos: List<String>,
+    val date: String, val notes: String, val percent: Int,
+    /** Photos, and videos ending in .mp4. */
+    val photos: List<String>,
     val postedAt: Long = System.currentTimeMillis(), val uploaded: Boolean = false
 )
 
@@ -50,6 +58,13 @@ internal class ProgressStore(context: Context) {
         if (source.parentFile != photosDir.canonicalFile || !source.isFile) return null
         val target = File(photoDir.apply { mkdirs() }, source.name)
         return if (source.renameTo(target)) target.path else { source.delete(); null }
+    }
+
+    /** Copies a photo saved in the job, so removing either one later doesn't affect the other. */
+    fun copyFromJob(path: String): String? {
+        val source = File(path)
+        val target = File(photoDir.apply { mkdirs() }, updateCopyName(path))
+        return try { source.copyTo(target).path } catch (_: java.io.IOException) { target.delete(); null }
     }
 
     /** Removes a job's logs, link and photos once the job is gone for good. */
@@ -86,6 +101,16 @@ internal class ProgressStore(context: Context) {
     companion object { private val lock = Any() }
 }
 
+private const val COPY_MARK = "_copy_"
+
+/** A new name that still shows which saved photo or video it came from. */
+internal fun updateCopyName(path: String) =
+    "${File(path).nameWithoutExtension}$COPY_MARK${UUID.randomUUID().toString().take(8)}.${File(path).extension}"
+
+/** Whether [saved], a photo or video in the job, was already copied into an update holding [media]. */
+internal fun alreadyInUpdate(saved: String, media: List<String>) =
+    media.any { File(it).name.startsWith(File(saved).nameWithoutExtension + COPY_MARK) }
+
 private fun ProgressLog.toJson() = JSONObject().put("date", date).put("notes", notes).put("percent", percent)
     .put("photos", JSONArray(photos)).put("postedAt", postedAt).put("uploaded", uploaded)
 
@@ -101,9 +126,21 @@ internal class ProgressUploadException(message: String) : Exception(message)
 
 /** The same photo always gets the same name, so a retry replaces it on the server instead of adding a copy. */
 internal fun progressPhotoName(date: String, index: Int, jpeg: ByteArray): String =
-    "$date-$index-${CRC32().apply { update(jpeg) }.value.toString(16).padStart(8, '0')}.jpg"
+    mediaName(date, index, CRC32().apply { update(jpeg) }, "jpg")
 
-/** Sends one log to the progress server: each photo first, at phone-screen size, then the log that names them. */
+private fun mediaName(date: String, index: Int, crc: CRC32, type: String) =
+    "$date-$index-${crc.value.toString(16).padStart(8, '0')}.$type"
+
+private fun progressVideoName(date: String, index: Int, video: File): String {
+    val crc = CRC32()
+    video.inputStream().use { input ->
+        val buffer = ByteArray(64 * 1024)
+        while (true) { val read = input.read(buffer); if (read < 0) break; crc.update(buffer, 0, read) }
+    }
+    return mediaName(date, index, crc, "mp4")
+}
+
+/** Sends one log to the progress server: each photo and video first, at phone-screen size, then the log that names them. */
 internal suspend fun uploadProgressLog(serverUrl: String, serverKey: String, token: String, jobTitle: String, log: ProgressLog) =
     withContext(Dispatchers.IO) {
         val base = serverUrl.trim().trimEnd('/')
@@ -111,6 +148,15 @@ internal suspend fun uploadProgressLog(serverUrl: String, serverKey: String, tok
         if (serverKey.isBlank()) throw ProgressUploadException("Set the server password in Settings.")
         val photos = JSONArray()
         log.photos.forEachIndexed { index, path ->
+            if (isVideo(path)) {
+                val video = File(path).takeIf { it.isFile } ?: throw ProgressUploadException("A video in this update is missing.")
+                val name = progressVideoName(log.date, index, video)
+                sendProgress("$base/api/jobs/$token/photos/$name", "PUT", "video/mp4", serverKey, video.length()) { out ->
+                    video.inputStream().use { it.copyTo(out) }
+                }
+                photos.put(name)
+                return@forEachIndexed
+            }
             val bitmap = sampledBitmap(path) ?: throw ProgressUploadException("A photo in this log is missing.")
             val bytes = ByteArrayOutputStream().also { bitmap.compress(Bitmap.CompressFormat.JPEG, 80, it) }.toByteArray()
             val name = progressPhotoName(log.date, index, bytes)
@@ -131,21 +177,26 @@ internal suspend fun setClientLink(serverUrl: String, serverKey: String, token: 
         JSONObject(sendProgress("${serverUrl.trim().trimEnd('/')}/api/jobs/$token/link", "POST", "application/json", serverKey, body)).getString("link")
     }
 
-private fun sendProgress(url: String, method: String, type: String, serverKey: String, body: ByteArray): String {
+private fun sendProgress(url: String, method: String, type: String, serverKey: String, body: ByteArray): String =
+    sendProgress(url, method, type, serverKey, body.size.toLong()) { it.write(body) }
+
+private fun sendProgress(url: String, method: String, type: String, serverKey: String, size: Long, write: (OutputStream) -> Unit): String {
     val connection = (URL(url).openConnection() as HttpURLConnection).apply {
         requestMethod = method
         doOutput = true
         connectTimeout = 15_000
         readTimeout = 60_000
-        setFixedLengthStreamingMode(body.size)
+        setFixedLengthStreamingMode(size)
         setRequestProperty("Content-Type", type)
         setRequestProperty("X-Upload-Key", serverKey.trim())
     }
     try {
-        connection.outputStream.use { it.write(body) }
+        connection.outputStream.use(write)
         return when (val code = connection.responseCode) {
             200 -> connection.inputStream.bufferedReader().use { it.readText() }
             401 -> throw ProgressUploadException("The server rejected the password. Check it in Settings.")
+            413 -> throw ProgressUploadException("A photo or video in this update is too big for the server. Remove it or use a shorter video.")
+            507 -> throw ProgressUploadException("The server is full, so this update wasn't sent. It's still saved on this phone. Remove videos from old updates, then try again.")
             else -> throw ProgressUploadException("The server couldn't do that (error $code).")
         }
     } finally { connection.disconnect() }

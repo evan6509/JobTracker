@@ -37,13 +37,16 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.container.Mp4OrientationData
 import androidx.media3.container.Mp4TimestampData
 import androidx.media3.effect.Presentation
+import androidx.media3.transformer.AudioEncoderSettings
 import androidx.media3.transformer.Composition
+import androidx.media3.transformer.DefaultEncoderFactory
 import androidx.media3.transformer.EditedMediaItem
 import androidx.media3.transformer.Effects
 import androidx.media3.transformer.ExportException
 import androidx.media3.transformer.ExportResult
 import androidx.media3.transformer.InAppMp4Muxer
 import androidx.media3.transformer.Transformer
+import androidx.media3.transformer.VideoEncoderSettings
 import java.io.File
 import java.util.UUID
 import kotlin.coroutines.resume
@@ -92,6 +95,14 @@ internal class VideoStore(context: Context) {
 
 /** Shrinks new videos one at a time. It outlives the screen, so turning the phone doesn't stop it. */
 internal object VideoImports {
+    /** Finished videos waiting to join the client update being written, with the job each is for. */
+    var readyForUpdate by mutableStateOf(emptyList<Pair<String, String>>())
+        private set
+
+    fun takeReadyForUpdate() = readyForUpdate.also { readyForUpdate = emptyList() }
+
+    fun updateKey(jobId: String) = "update:$jobId"
+
     private val scope = MainScope()
     private val queue = kotlinx.coroutines.sync.Mutex()
     /** How many videos are still being saved for each job. */
@@ -108,40 +119,61 @@ internal object VideoImports {
         if (saving.isEmpty()) workFolder(context).listFiles()?.filter { it.lastModified() < yesterday }?.forEach { it.delete() }
     }
 
-    fun add(context: Context, jobId: String, source: Uri, recording: File? = null,
-        convert: suspend (Context, Uri, File) -> Unit = ::shrinkVideo) {
+    /** Saves to the job, or with [forUpdate] only to the client update being written. */
+    fun add(context: Context, jobId: String, source: Uri, recording: File? = null, forUpdate: Boolean = false,
+        name: String = "${UUID.randomUUID()}.mp4", convert: suspend (Context, Uri, File) -> Unit = if (forUpdate) ::shrinkForClients else ::shrinkVideo) {
         val app = context.applicationContext
-        saving = saving + (jobId to (saving[jobId] ?: 0) + 1)
+        val key = if (forUpdate) updateKey(jobId) else jobId
+        saving = saving + (key to (saving[key] ?: 0) + 1)
         scope.launch {
             val output = File(workFolder(app), "${UUID.randomUUID()}.mp4")
             try {
                 queue.lock()
                 try { convert(app, source, output) } finally { queue.unlock() }
+                if (forUpdate) {
+                    if (output.length() > UPDATE_VIDEO_BYTES) throw VideoTooLongException()
+                    val target = File(ProgressStore(app).photoDir.apply { mkdirs() }, name)
+                    if (!output.renameTo(target)) error("Could not save")
+                    readyForUpdate = readyForUpdate + (jobId to target.path)
+                    return@launch
+                }
                 val jobs = JobStore(app)
                 val exists = (jobs.jobs() + jobs.drafts() + jobs.recycled().map { it.job }).any { it.id == jobId }
                 if (exists && !VideoStore(app).add(jobId, output)) error("Could not save")
             } catch (e: CancellationException) {
                 throw e
+            } catch (_: VideoTooLongException) {
+                problem = "That video is too long for a client update, so it was left out. About 1 minute 40 seconds fits. Trim it in your gallery app, then choose it again."
             } catch (_: Exception) {
                 problem = "Couldn't save that video. Check that the phone has free space, or try a shorter one."
             } finally {
                 output.delete()
                 recording?.delete()
-                val left = (saving[jobId] ?: 1) - 1
-                saving = if (left > 0) saving + (jobId to left) else saving - jobId
+                val left = (saving[key] ?: 1) - 1
+                saving = if (left > 0) saving + (key to left) else saving - key
                 revision++
             }
         }
     }
 }
 
-/** Writes a 720p copy without the place it was filmed. Smaller videos keep their size. */
+internal class VideoTooLongException : Exception()
+
+internal suspend fun shrinkVideo(context: Context, source: Uri, output: File) = convertVideo(context, source, output, null)
+
+/** Small enough to send, about 2 Mbit/s with sound. The job keeps its own better copy. */
+internal suspend fun shrinkForClients(context: Context, source: Uri, output: File) = convertVideo(context, source, output, 1_850_000)
+
+/** Writes an H.264 copy, 720p at most, without the place it was filmed. */
 @OptIn(UnstableApi::class)
-internal suspend fun shrinkVideo(context: Context, source: Uri, output: File) {
+private suspend fun convertVideo(context: Context, source: Uri, output: File, bitrate: Int?) {
     val shortSide = withContext(Dispatchers.IO) {
         val reader = MediaMetadataRetriever()
         try {
             reader.setDataSource(context, source)
+            // Don't spend minutes on a video that can't fit.
+            val length = reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0
+            if (bitrate != null && length > 150_000) throw VideoTooLongException()
             minOf(reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)!!.toInt(),
                 reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)!!.toInt())
         } finally { reader.release() }
@@ -151,7 +183,11 @@ internal suspend fun shrinkVideo(context: Context, source: Uri, output: File) {
             // Only what's needed to play it upright is kept; location and device tags are dropped.
             val muxer = InAppMp4Muxer.Factory { entries -> entries.removeAll { it !is Mp4OrientationData && it !is Mp4TimestampData } }
             val transformer = Transformer.Builder(context).setVideoMimeType(MimeTypes.VIDEO_H264).setAudioMimeType(MimeTypes.AUDIO_AAC)
-                .setMuxerFactory(muxer).addListener(object : Transformer.Listener {
+                .apply {
+                    if (bitrate != null) setEncoderFactory(DefaultEncoderFactory.Builder(context)
+                        .setRequestedVideoEncoderSettings(VideoEncoderSettings.Builder().setBitrate(bitrate).build())
+                        .setRequestedAudioEncoderSettings(AudioEncoderSettings.Builder().setBitrate(128_000).build()).build())
+                }.setMuxerFactory(muxer).addListener(object : Transformer.Listener {
                     override fun onCompleted(composition: Composition, exportResult: ExportResult) = done.resume(Unit)
                     override fun onError(composition: Composition, exportResult: ExportResult, exportException: ExportException) =
                         done.resumeWithException(exportException)
@@ -178,16 +214,25 @@ internal fun photoAndVideoCount(photos: Int, videos: Int) = listOfNotNull(
     if (photos == 0 && videos > 0) null else if (photos == 1) "1 photo" else "$photos photos",
     if (videos == 0) null else if (videos == 1) "1 video" else "$videos videos").joinToString(", ")
 
+internal fun isVideo(path: String) = path.endsWith(".mp4", ignoreCase = true)
+
+/** A photo, or a video's first picture with a play badge. */
+@Composable
+internal fun MediaThumb(path: String, modifier: Modifier = Modifier) {
+    if (!isVideo(path)) return PhotoImage(path, modifier)
+    val picture by produceState<ImageBitmap?>(null, path) { value = withContext(Dispatchers.IO) { videoPicture(path)?.asImageBitmap() } }
+    Box(modifier.clip(RoundedCornerShape(10.dp)).background(Color(0xFF263238)), contentAlignment = Alignment.Center) {
+        picture?.let { Image(it, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) }
+        Box(Modifier.size(32.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.6f)), contentAlignment = Alignment.Center) {
+            Icon(painterResource(R.drawable.ic_play), contentDescription = "Video", tint = Color.White, modifier = Modifier.size(20.dp))
+        }
+    }
+}
+
 @Composable
 internal fun VideoRow(path: String, number: Int, onPlay: () -> Unit, action: @Composable () -> Unit = {}) {
-    val picture by produceState<ImageBitmap?>(null, path) { value = withContext(Dispatchers.IO) { videoPicture(path)?.asImageBitmap() } }
     Row(Modifier.fillMaxWidth().clickable(onClickLabel = "Play", onClick = onPlay).padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(72.dp).clip(RoundedCornerShape(10.dp)).background(Color(0xFF263238)), contentAlignment = Alignment.Center) {
-            picture?.let { Image(it, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) }
-            Box(Modifier.size(32.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.6f)), contentAlignment = Alignment.Center) {
-                Icon(painterResource(R.drawable.ic_play), contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
-            }
-        }
+        MediaThumb(path, Modifier.size(72.dp))
         Text("Video $number · play", color = UiInk, modifier = Modifier.weight(1f).padding(horizontal = 12.dp))
         action()
     }
@@ -230,7 +275,9 @@ class VideoPlayerActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val file = File(VideoStore(this).folder, File(intent.getStringExtra(VIDEO_PATH).orEmpty()).name)
+        val name = File(intent.getStringExtra(VIDEO_PATH).orEmpty()).name
+        val file = listOf(VideoStore(this).folder, ProgressStore(this).photoDir).map { File(it, name) }.firstOrNull { it.isFile }
+            ?: File(VideoStore(this).folder, name)
         player = VideoView(this)
         setContentView(FrameLayout(this).apply {
             setBackgroundColor(android.graphics.Color.BLACK)

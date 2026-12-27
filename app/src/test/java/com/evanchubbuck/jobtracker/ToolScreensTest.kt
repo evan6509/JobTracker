@@ -135,6 +135,40 @@ class ToolScreensTest {
     }
 
     @Test
+    fun clientUpdateUsesPhotosSavedInTheJob() {
+        val folder = File(compose.activity.filesDir, "photos").apply { mkdirs() }
+        val paths = (1..27).map { n -> File(folder, "saved$n.jpg").also { file ->
+            val picture = Bitmap.createBitmap(120, 120, Bitmap.Config.ARGB_8888).apply { eraseColor(android.graphics.Color.HSVToColor(floatArrayOf(n * 13f, 0.5f, 0.8f))) }
+            file.outputStream().use { picture.compress(Bitmap.CompressFormat.JPEG, 90, it) }
+        }.path }
+        val jobs = JobStore(compose.activity)
+        jobs.saveJobs(jobs.jobs().map { if (it.id == "deck") it.copy(photos = paths) else it })
+        VideoStore(compose.activity).add("deck", File(compose.activity.cacheDir, "clip.mp4").apply { writeText("video") })
+        val progress = ProgressStore(compose.activity)
+        progress.save("deck", ProgressLog("2026-01-02", "Footings poured", 20, emptyList(), uploaded = true))
+        compose.activityRule.scenario.recreate()
+        compose.onNodeWithText("Miller deck").performClick()
+        compose.onNodeWithText("Post today's update").performScrollTo().performClick()
+        compose.onNodeWithText("Use ones saved in this job").performScrollTo().performClick()
+        shot("saved_media")
+        for (n in 1..26) {
+            compose.onNode(hasScrollToIndexAction()).performScrollToIndex(n - 1)
+            if (n <= 25) compose.onNodeWithContentDescription("Saved photo $n").performClick()
+            else compose.onNodeWithContentDescription("Saved photo $n").assertIsNotEnabled()
+        }
+        compose.onNodeWithText("Add 25").performClick()
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("25 of 25").fetchSemanticsNodes().isNotEmpty() }
+        shot("update")
+        compose.onNodeWithText("Use ones saved in this job").assertIsNotEnabled()
+        compose.onNodeWithText("Post update").performScrollTo().performClick()
+        compose.waitForIdle()
+        val posted = progress.logs("deck").first()
+        assertEquals(25, posted.photos.size)
+        assertTrue(posted.photos.all { File(it).isFile && File(it).parentFile == progress.photoDir })
+        assertTrue("The job keeps its own photos", paths.all { File(it).isFile })
+    }
+
+    @Test
     fun editingAsksBeforeLosingChangesAndPlacesCanBeAdded() {
         compose.onNodeWithText("Tools (0)").performClick()
         add("Hammer")

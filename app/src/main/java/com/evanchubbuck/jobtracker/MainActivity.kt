@@ -123,6 +123,7 @@ class MainActivity : ComponentActivity() {
         fun videosOf(jobId: String): List<String> { VideoImports.revision; return videos.videos(jobId) }
         var recordJobId by rememberSaveable { mutableStateOf("") }
         var recordPath by rememberSaveable { mutableStateOf("") }
+        var videoForUpdate by rememberSaveable { mutableStateOf(false) }
         val releaseUpdatesEnabled = remember { resources.getBoolean(R.bool.release_updates_enabled) }
         val installedVersion = remember {
             runCatching { packageManager.getPackageInfo(packageName, 0).versionName.orEmpty() }.getOrDefault("")
@@ -594,15 +595,32 @@ class MainActivity : ComponentActivity() {
             }
         }
         val photosDir = File(filesDir, "photos")
+        fun updateRoom() = (UPDATE_MEDIA_MAX - currentProgressPhotos().size - (VideoImports.saving[VideoImports.updateKey(selectedId)] ?: 0)).coerceAtLeast(0)
+        fun useSavedInUpdate(picked: List<String>) {
+            val (clips, paths) = picked.take(updateRoom()).partition(::isVideo)
+            clips.forEach { VideoImports.add(this, selectedId, Uri.fromFile(File(it)), forUpdate = true, name = updateCopyName(it)) }
+            if (paths.isNotEmpty()) scope.launch {
+                val added = withContext(Dispatchers.IO) { paths.mapNotNull(progress::copyFromJob) }
+                if (screen == "progress") setProgressPhotos(currentProgressPhotos() + added) else added.forEach { File(it).delete() }
+                if (added.size != paths.size) message = "Some photos could not be added."
+            }
+        }
+        LaunchedEffect(VideoImports.readyForUpdate) {
+            // A video finished after leaving the update has nowhere to go.
+            VideoImports.takeReadyForUpdate().forEach { (jobId, path) ->
+                if (screen == "progress" && jobId == selectedId && currentProgressPhotos().size < UPDATE_MEDIA_MAX) setProgressPhotos(currentProgressPhotos() + path)
+                else File(path).delete()
+            }
+        }
         val progressPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()) { uris ->
             if (uris.isEmpty()) return@rememberLauncherForActivityResult
             scope.launch {
-                val wanted = uris.take((10 - currentProgressPhotos().size).coerceAtLeast(0))
+                val wanted = uris.take(updateRoom())
                 val added = withContext(Dispatchers.IO) {
                     wanted.mapNotNull { uri -> copyPhoto(this@MainActivity, uri)?.let { progress.adopt(it, photosDir) } }
                 }
                 if (screen == "progress") setProgressPhotos(currentProgressPhotos() + added) else added.forEach { File(it).delete() }
-                if (added.size != uris.size) message = if (wanted.size < uris.size) "Up to 10 photos per day." else "Some photos could not be added."
+                if (added.size != uris.size) message = if (wanted.size < uris.size) "Up to $UPDATE_MEDIA_MAX photos and videos fit in one update." else "Some photos could not be added."
             }
         }
         val progressCamera = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
@@ -612,13 +630,15 @@ class MainActivity : ComponentActivity() {
             else if (path != null) message = "The photo wasn't added. Try again."
         }
         val videoPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()) { uris ->
-            uris.forEach { VideoImports.add(this, recordJobId, it) }
+            val wanted = if (videoForUpdate) uris.take(updateRoom()) else uris
+            wanted.forEach { VideoImports.add(this, recordJobId, it, forUpdate = videoForUpdate) }
+            if (wanted.size < uris.size) message = "Up to $UPDATE_MEDIA_MAX photos and videos fit in one update."
         }
         val videoCamera = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
             val file = File(recordPath)
             // Most camera apps fill the file they were given; a few return their own.
             val source = if (file.length() > 0) Uri.fromFile(file) else result.data?.data
-            if (result.resultCode == RESULT_OK && source != null) VideoImports.add(this, recordJobId, source, file) else file.delete()
+            if (result.resultCode == RESULT_OK && source != null) VideoImports.add(this, recordJobId, source, file, videoForUpdate) else file.delete()
         }
         fun openVideoCamera() {
             val file = File(VideoImports.workFolder(this), "${UUID.randomUUID()}.mp4")
@@ -633,8 +653,9 @@ class MainActivity : ComponentActivity() {
         val videoPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
             if (granted) openVideoCamera() else message = "Allow the camera for this app in Android Settings to record a video."
         }
-        fun recordVideo(jobId: String) {
+        fun recordVideo(jobId: String, forUpdate: Boolean = false) {
             recordJobId = jobId
+            videoForUpdate = forUpdate
             if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) openVideoCamera()
             else videoPermission.launch(Manifest.permission.CAMERA)
         }
@@ -887,20 +908,23 @@ class MainActivity : ComponentActivity() {
                         val logs = remember(job.id, progressRevision) { progress.logs(job.id) }
                         val linkOn = remember(job.id, progressRevision) { progress.linkOn(job.id) }
                         if (serverReady || logs.isNotEmpty()) ProgressSection(logs, uploadingJobId == job.id, linkOn, changingLink,
-                            onPost = { openProgress(job) }, onRetry = { uploadPending(job) }, onPhoto = { photoPath = it },
+                            onPost = { openProgress(job) }, onRetry = { uploadPending(job) }, onPhoto = { if (isVideo(it)) playVideo(it) else photoPath = it },
                             onSendLink = { changeClientLink(job, true) }, onLinkOff = { linkOffJobId = job.id })
                         JobToolsSection(tools, job)
                     }
                 }
                 "progress" -> jobs.firstOrNull { it.id == selectedId }?.let { job ->
-                    ProgressPostScreen(job, progressDate, progressNotes, progressPercent, progressPhotos, area,
+                    ProgressPostScreen(job, progressDate, progressNotes, progressPercent, progressPhotos, job.photos + videosOf(job.id),
+                        VideoImports.saving[VideoImports.updateKey(job.id)] ?: 0, area, onUseSaved = { useSavedInUpdate(it) },
+                        onPickVideos = { recordJobId = job.id; videoForUpdate = true; videoPicker.launch("video/*") },
+                        onRecordVideo = { recordVideo(job.id, forUpdate = true) },
                         onNotes = { progressNotes = it }, onPercent = { progressPercent = it },
                         onPickPhotos = { progressPicker.launch("image/*") },
                         onTakePhoto = { progressCamera.launch(Intent(this@MainActivity, PhotoCaptureActivity::class.java)) },
-                        onRemovePhoto = { path ->
+                        onRemove = { path ->
                             setProgressPhotos(currentProgressPhotos() - path)
                             if (path !in savedProgressPhotos()) File(path).delete()
-                        }, onPhoto = { photoPath = it }, onPost = { postProgress(job) })
+                        }, onOpen = { if (isVideo(it)) playVideo(it) else photoPath = it }, onPost = { postProgress(job) })
                 }
                 "editor" -> {
                     val current = editor ?: if (editingId.isBlank()) drafts.firstOrNull { it.id == activeDraftId } else jobs.firstOrNull { it.id == editingId }
@@ -942,7 +966,7 @@ class MainActivity : ComponentActivity() {
                             }
                         }, videoCount = videosOf(current.id).size) {
                             VideoEditor(videosOf(current.id), VideoImports.saving[current.id] ?: 0, onRecord = { recordVideo(current.id) },
-                                onPick = { recordJobId = current.id; videoPicker.launch("video/*") }, onPlay = { playVideo(it) },
+                                onPick = { recordJobId = current.id; videoForUpdate = false; videoPicker.launch("video/*") }, onPlay = { playVideo(it) },
                                 onRemove = { videos.remove(current.id, it); VideoImports.revision++ })
                         }
                 }

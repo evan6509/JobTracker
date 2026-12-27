@@ -64,6 +64,25 @@ class JobVideosTest {
     }
 
     @Test
+    fun updateVideosWaitForTheUpdateAndLongOnesAreRefused() {
+        JobStore(context).saveJobs(listOf(Job(id = "a", clients = listOf(Person("Ann")))))
+        val saved = "/x/abc.mp4"
+        VideoImports.add(context, "a", Uri.EMPTY, forUpdate = true, name = updateCopyName(saved)) { _, _, output -> output.writeText("small") }
+        settle()
+        val (job, path) = VideoImports.takeReadyForUpdate().single()
+        assertEquals("a" to "small", job to File(path).readText())
+        assertTrue(alreadyInUpdate(saved, listOf(path)) && !alreadyInUpdate("/x/ab.mp4", listOf(path)))
+        assertTrue("The job's own videos are untouched", store.videos("a").isEmpty())
+        VideoImports.add(context, "a", Uri.EMPTY, forUpdate = true) { _, _, output ->
+            java.io.RandomAccessFile(output, "rw").use { it.setLength(UPDATE_VIDEO_BYTES + 1) }
+        }
+        settle()
+        assertTrue(VideoImports.problem.contains("too long"))
+        VideoImports.problem = ""
+        assertTrue(VideoImports.takeReadyForUpdate().isEmpty() && VideoImports.saving.isEmpty())
+    }
+
+    @Test
     fun countsReadNaturally() {
         assertEquals("0 photos", photoAndVideoCount(0, 0))
         assertEquals("1 photo, 1 video", photoAndVideoCount(1, 1))
