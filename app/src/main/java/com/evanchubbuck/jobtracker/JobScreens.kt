@@ -16,6 +16,10 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -422,6 +426,22 @@ internal fun HistoryScreen(jobs: List<Job>, modifier: Modifier, onOpen: (String)
     }
 }
 
+@Composable
+private fun DetailRow(gap: Dp, alignment: Alignment.Vertical = Alignment.Top,
+    content: @Composable (Modifier) -> Unit) {
+    val spacing = Arrangement.spacedBy(gap)
+    if (previewUi) {
+        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = spacing, itemVerticalAlignment = alignment) {
+            // Wrap whole labels before dividing each line's available width by weight.
+            content(Modifier.weight(1f).width(IntrinsicSize.Max))
+        }
+    } else {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = spacing, verticalAlignment = alignment) {
+            content(Modifier.weight(1f))
+        }
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun DetailScreen(job: Job, modifier: Modifier, onEdit: (Int) -> Unit,
@@ -439,13 +459,13 @@ internal fun DetailScreen(job: Job, modifier: Modifier, onEdit: (Int) -> Unit,
             PageTitle(job.label, if (job.state == Job.COMPLETED) "Saved in history" else "Everything you need on-site")
         }
         when (job.state) {
-            Job.ACTIVE, Job.PLANNED -> Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Job.ACTIVE, Job.PLANNED -> DetailRow(8.dp) { weighted ->
                 if (job.state == Job.ACTIVE) {
-                    OutlinedButton(onClick = onPlan, modifier = Modifier.weight(1f)) { Text("Move to Planning") }
+                    OutlinedButton(onClick = onPlan, modifier = weighted) { Text("Move to Planning") }
                 } else {
-                    Button(onClick = onActivate, modifier = Modifier.weight(1f)) { Text("Activate") }
+                    Button(onClick = onActivate, modifier = weighted) { Text("Activate") }
                 }
-                OutlinedButton(onClick = onComplete, modifier = Modifier.weight(1f)) { Text("Mark completed") }
+                OutlinedButton(onClick = onComplete, modifier = weighted) { Text("Mark completed") }
             }
             Job.COMPLETED -> OutlinedButton(onClick = onPlan, modifier = Modifier.fillMaxWidth()) {
                 Text("Restore to Planning")
@@ -480,8 +500,8 @@ internal fun DetailScreen(job: Job, modifier: Modifier, onEdit: (Int) -> Unit,
         DetailSection("Materials", 4, onEdit) {
             if (job.inventory.isEmpty()) Text("No items planned", color = muted)
             job.inventory.filter { it.name.isNotBlank() }.forEach { item ->
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text("${item.quantity.ifBlank { "1" }} × ${item.name}", color = UiInk, modifier = Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
+                DetailRow(12.dp) { weighted ->
+                    Text("${item.quantity.ifBlank { "1" }} × ${item.name}", color = UiInk, modifier = weighted, fontWeight = FontWeight.SemiBold)
                     if (item.price.isNotBlank()) Text(displayMaterialPrice(item.price), color = UiInk)
                 }
                 if (item.notes.isNotBlank()) Text(item.notes, color = muted)
@@ -498,7 +518,7 @@ internal fun DetailScreen(job: Job, modifier: Modifier, onEdit: (Int) -> Unit,
                 Text(worker.name.ifBlank { "Unnamed worker" }, color = UiInk, fontWeight = FontWeight.SemiBold)
                 if (worker.work.isNotBlank()) Text(worker.work, color = muted)
                 if (worker.phone.isNotBlank()) TextButton(onClick = { onCall(worker.phone) },
-                    modifier = Modifier.height(32.dp),
+                    modifier = if (previewUi) Modifier.heightIn(min = 48.dp) else Modifier.height(32.dp),
                     contentPadding = PaddingValues(0.dp)) { Text("Call ${displayPhone(worker.phone)}") }
             }
         }
@@ -514,7 +534,8 @@ internal fun DetailScreen(job: Job, modifier: Modifier, onEdit: (Int) -> Unit,
     }
     if (shareSheetOpen) {
         ModalBottomSheet(onDismissRequest = { shareSheetOpen = false }) {
-            Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
+            val scroll = if (previewUi) Modifier.verticalScroll(rememberScrollState()) else Modifier
+            Column(Modifier.fillMaxWidth().then(scroll).padding(horizontal = 20.dp)) {
                 Text("Share job", color = UiInk, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
                 Text("Choose how to share this job.", color = muted)
                 Spacer(Modifier.height(20.dp))
@@ -546,14 +567,17 @@ private fun DetailSection(title: String, step: Int, onEdit: (Int) -> Unit,
     bottomPadding: Dp = 16.dp, content: @Composable () -> Unit) {
     Card(Modifier.fillMaxWidth().padding(bottom = 12.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
         Column(Modifier.padding(start = 16.dp, top = 0.dp, end = 16.dp, bottom = bottomPadding)) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text(title, color = UiInk, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+            DetailRow(0.dp, Alignment.CenterVertically) { weighted ->
+                Text(title, color = UiInk, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium,
+                    modifier = if (previewUi) weighted.semantics { heading() } else weighted)
                 TextButton(onClick = { onEdit(step) }) {
                     if (previewUi) {
                         Icon(painterResource(R.drawable.ic_edit), null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))
                     }
-                    Text("Edit")
+                    Text("Edit", if (previewUi) Modifier.clearAndSetSemantics {
+                        contentDescription = "Edit $title"
+                    } else Modifier)
                 }
             }
             HorizontalDivider()
