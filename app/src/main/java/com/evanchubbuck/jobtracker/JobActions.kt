@@ -123,8 +123,8 @@ internal fun startIsPast(job: Job, now: Long = System.currentTimeMillis()): Bool
     return startDay < today
 }
 
-internal fun validationError(job: Job): String? = when {
-    job.clients.none { it.name.isNotBlank() } -> "Enter at least one client name."
+internal fun validationError(job: Job, clientsHidden: Boolean = false): String? = when {
+    !clientsHidden && job.clients.none { it.name.isNotBlank() } -> "Enter at least one client name."
     job.clients.any { it.name.isBlank() && it.phone.isNotBlank() } -> "Enter a name for every client with a phone number."
     job.clients.any { !validPhone(it.phone) } -> "Check the client phone numbers."
     job.workers.any { it.name.isBlank() && (it.phone.isNotBlank() || it.work.isNotBlank()) } -> "Enter a name for each external contractor."

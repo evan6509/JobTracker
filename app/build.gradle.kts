@@ -28,6 +28,14 @@ android {
             versionName = "0.0.0"
             resValue("bool", "release_updates_enabled", "false")
         }
+        // Installs beside the other apps with its own data, for trying the company link with made-up jobs.
+        create("trial") {
+            dimension = "distribution"
+            applicationIdSuffix = ".trial"
+            versionCode = 1
+            versionName = "0.0.0"
+            resValue("bool", "release_updates_enabled", "false")
+        }
         create("published") {
             dimension = "distribution"
             resValue("bool", "release_updates_enabled", "true")

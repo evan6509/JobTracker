@@ -54,6 +54,7 @@ import java.io.File
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -124,6 +125,7 @@ class MainActivity : ComponentActivity() {
         val progressPhotos = currentProgressPhotos()
         fun setProgressPhotos(paths: List<String>) { progressPhotosRaw = paths.joinToString("\n") }
         val sync = remember { WifiDirectSync(this, store) }
+        val company = rememberCompanyModel(this)
         val tools = rememberToolsState()
         val videos = remember { VideoStore(this) }
         fun videosOf(jobId: String): List<String> { VideoImports.revision; return videos.videos(jobId) }
@@ -166,6 +168,9 @@ class MainActivity : ComponentActivity() {
         var pdfReturnScreen by rememberSaveable { mutableStateOf("detail") }
         var pdfOptions by rememberSaveable(stateSaver = JobPdfOptionsSaver) { mutableStateOf(JobPdfOptions()) }
         var creatingPdf by remember { mutableStateOf(false) }
+        var joinWith by remember { mutableStateOf<Pair<String, String>?>(null) }
+        var shareId by remember { mutableStateOf<String?>(null) }
+        var saves by remember { mutableIntStateOf(0) }
         var scanRaw by rememberSaveable { mutableStateOf("") }
         var checkingUpdate by remember { mutableStateOf(false) }
         var latestRelease by remember { mutableStateOf<GitHubRelease?>(null) }
@@ -271,6 +276,9 @@ class MainActivity : ComponentActivity() {
                     jobs = store.jobs()
                     drafts = store.drafts()
                     recycled = store.recycled()
+                    // Another phone's change may have reached the job on screen.
+                    if (editingId.isNotBlank() && editor != null) jobs.firstOrNull { it.id == editingId }?.let { editor = it }
+                    if (key == "jobs" && company.state.linked) saves++
                 }
             }
             prefs.registerOnSharedPreferenceChangeListener(listener)
@@ -281,20 +289,28 @@ class MainActivity : ComponentActivity() {
         }
 
         fun persist(list: List<Job>) {
-            store.applyJobChanges(jobs, list)
+            store.applyJobChanges(jobs, list, company.state.linked)
             jobs = store.jobs()
         }
         fun deleteUnusedPhotos(paths: List<String>) = store.transaction {
-            val jobsWithPhotos = store.jobs() + store.drafts() + store.recycled().map { it.job }
-            val retainedPhotos = jobsWithPhotos.flatMap { it.photos }.toSet()
-            deleteUnreferencedJobPhotos(this@MainActivity, paths, retainedPhotos)
+            deleteUnreferencedJobPhotos(this@MainActivity, paths, company.sync.store.usedPhotos())
         }
         fun discardDraft(id: String) {
             if (!store.recycle(id, draft = true)) return
             drafts = store.drafts()
             recycled = store.recycled()
         }
+        fun askToDelete(id: String) {
+            if (company.state.isCompany(id) && !company.state.boss) message = "Only a boss phone can delete company jobs."
+            else deleteJobId = id
+        }
         fun deleteSavedJob(id: String) {
+            if (company.state.isCompany(id)) {
+                if (!company.state.boss) return askToDelete(id)
+                selectedId = ""
+                screen = "home"
+                return company.local { company.sync.delete(id) }
+            }
             if (jobs.none { it.id == id && it.state != Job.COMPLETED } || !store.recycle(id, draft = false)) return
             jobs = store.jobs()
             recycled = store.recycled()
@@ -458,7 +474,7 @@ class MainActivity : ComponentActivity() {
         fun editorError(job: Job, problem: String) {
             error = problem
             step = when {
-                job.clients.none { it.name.isNotBlank() } || job.clients.any { !validPhone(it.phone) || (it.name.isBlank() && it.phone.isNotBlank()) } -> 0
+                (SyncCategory.CLIENTS !in company.state.hidden(job.id) && job.clients.none { it.name.isNotBlank() }) || job.clients.any { !validPhone(it.phone) || (it.name.isBlank() && it.phone.isNotBlank()) } -> 0
                 job.workers.any { !validPhone(it.phone) || (it.name.isBlank() && (it.phone.isNotBlank() || it.work.isNotBlank())) || (it.name.isNotBlank() && it.work.isBlank()) } -> 5
                 job.inventory.any { !validMaterialPrice(it.price) || (it.name.isBlank() && (it.quantity.isNotBlank() || it.notes.isNotBlank() || it.price.isNotBlank())) } -> 4
                 else -> 2
@@ -493,7 +509,7 @@ class MainActivity : ComponentActivity() {
             error = ""; screen = "editor"
         }
         fun setState(id: String, state: String) {
-            persist(changeJobState(jobs, id, state))
+            persist(changeJobState(jobs, id, state, severalActive = company.state.linked))
         }
         fun closeEditor() {
             editor = null
@@ -505,6 +521,8 @@ class MainActivity : ComponentActivity() {
                 "share", "client_pdf" -> screen = "detail"
                 "progress" -> { discardProgressDraft(); screen = "detail" }
                 "recycle_bin" -> screen = "settings"
+                "company_jobs", "company_phone" -> { company.code = null; company.editing = null; company.loadBoss(); screen = "company" }
+                "clash" -> screen = "detail"
                 "tool" -> if (tools.draftChanged) tools.askDiscard = true else { tools.closeDraft(); screen = "tools" }
                 "places" -> if (tools.editingPlace != null) tools.editingPlace = null else screen = "tools"
                 "tools" -> if (tools.selection.isNotEmpty()) tools.selection = emptySet() else screen = "home"
@@ -722,7 +740,11 @@ class MainActivity : ComponentActivity() {
             cameraJobId = ""
         }
         val scanner = rememberLauncherForActivityResult(ScanContract()) { result ->
-            if (result.contents != null) {
+            if (result.contents != null && parseCrewLink(result.contents) != null) {
+                val (server, code) = parseCrewLink(result.contents)!!
+                if (company.state.linked && !company.state.relink) message = "This phone is already linked to a company."
+                else { joinWith = server to code; screen = "company" }
+            } else if (result.contents != null) {
                 try {
                     val data = JSONObject(result.contents)
                     require(data.optString("format") == "jobtracker-v1")
@@ -734,7 +756,7 @@ class MainActivity : ComponentActivity() {
                 } catch (_: Exception) { message = "This is not a valid JobTracker QR code." }
             }
         }
-        fun scan() { scanner.launch(ScanOptions().setCaptureActivity(JobScannerActivity::class.java).setDesiredBarcodeFormats(ScanOptions.QR_CODE).setPrompt("Scan a JobTracker job QR code").setBeepEnabled(false).setOrientationLocked(false)) }
+        fun scan(prompt: String = "Scan a JobTracker job QR code") { scanner.launch(ScanOptions().setCaptureActivity(JobScannerActivity::class.java).setDesiredBarcodeFormats(ScanOptions.QR_CODE).setPrompt(prompt).setBeepEnabled(false).setOrientationLocked(false)) }
         fun checkForUpdate() {
             if (!releaseUpdatesEnabled || checkingUpdate) return
             if (releaseDownload != null && !downloadReady) {
@@ -769,6 +791,16 @@ class MainActivity : ComponentActivity() {
             }
         }
 
+        SideEffect { company.openJob = if (screen == "editor") editingId else "" }
+        LaunchedEffect(Unit) {
+            lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { company.keepFresh() }
+        }
+        // A short wait gathers quick changes into one send. Closing the editor sends what was typed there.
+        LaunchedEffect(saves, screen == "editor") {
+            if (company.state.linked) { delay(2_000); company.changed() }
+        }
+        LaunchedEffect(company.state.linked, screen) { if (screen == "sync" && company.state.linked) screen = "company" }
+
         BackHandler(screen != "home") { back() }
         Scaffold(modifier = Modifier.backdrop(LocalLook.current), containerColor = androidx.compose.ui.graphics.Color.Transparent, snackbarHost = {
             SnackbarHost(updateSnackbar) {
@@ -802,6 +834,9 @@ class MainActivity : ComponentActivity() {
                             DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
                                 DropdownMenuItem(text = { Text("Settings") }, onClick = {
                                     menuExpanded = false; screen = "settings"
+                                })
+                                DropdownMenuItem(text = { Text("Company phones") }, onClick = {
+                                    menuExpanded = false; screen = "company"
                                 })
                                 if (releaseUpdatesEnabled) {
                                     DropdownMenuItem(text = { Text("Check for updates") }, onClick = {
@@ -866,11 +901,23 @@ class MainActivity : ComponentActivity() {
                     onSync = { sync.resetSelection(); screen = "sync" },
                     onReorder = { from, to ->
                         persist(reorderVisibleJobs(jobs, from, to))
-                    }, onDeleteJob = { deleteJobId = it }, onDeleteJobImmediately = { deleteSavedJob(it) },
+                    }, onDeleteJob = { askToDelete(it) }, onDeleteJobImmediately = { if (company.state.isCompany(it)) askToDelete(it) else deleteSavedJob(it) },
                     instantDeleteOnLongSwipe = instantDeleteOnLongSwipe,
                     requestCount = if (isServerUrl(serverUrl) && serverKey.isNotBlank()) requests.size else null,
                     onRequests = { screen = "requests"; loadRequests() },
-                    toolTotal = tools.data.tools.size, onTools = { screen = "tools" })
+                    toolTotal = tools.data.tools.size, onTools = { screen = "tools" }, companyNote = company.note, linked = company.state.linked,
+                    onCompany = { screen = "company" }, sharing = company::sharing)
+                "company" -> CompanyScreen(company, jobs, area, serverUrl, serverKey, onScan = { scan("Scan the code on your boss's phone") },
+                    onOpen = { selectedId = it; screen = "clash" }, onPick = { screen = "company_jobs" },
+                    onPhone = { phone ->
+                        company.editing = phone ?: CompanyPhone("", "", "crew", CompanyAccess(), 0, 0, "")
+                        company.code = null
+                        screen = "company_phone"
+                    })
+                "company_jobs" -> ShareJobsScreen(company, jobs, area) { screen = "company" }
+                "company_phone" -> if (company.editing == null) LaunchedEffect(Unit) { screen = "company" }
+                    else PhoneAccessScreen(company, jobs, area) { back() }
+                "clash" -> jobs.firstOrNull { it.id == selectedId }?.let { job -> ClashScreen(company, job, area) { screen = "detail" } }
                 "tools" -> ToolsScreen(tools, jobs, area, onAdd = { tools.newTool(tools.data.places.first()); screen = "tool" },
                     onPlaces = { tools.selection = emptySet(); screen = "places" }, onOpen = {
                         // An Undo after this would be reversed again by saving the older copy in the editor.
@@ -925,7 +972,7 @@ class MainActivity : ComponentActivity() {
                     }, serverKey = serverKey, onServerKey = { value ->
                         serverKey = value
                         settings.edit().putString("requests_server_key", value.trim()).apply()
-                    })
+                    }, onCompanyPhones = { screen = "company" })
                 "recycle_bin" -> RecycleBinScreen(recycled, area, onRestore = { restoreRecycled(it) },
                     onDeleteForever = { deleteRecycledForever(it) })
                 "history" -> HistoryScreen(jobs.filter { it.state == Job.COMPLETED }, area,
@@ -944,9 +991,10 @@ class MainActivity : ComponentActivity() {
                             pdfOptions = JobPdfOptions.forJob(job); screen = "client_pdf"
                         },
                         qrSharing = qrSharing, pdfSharing = pdfSharing,
-                        onActivate = { if (jobs.any { it.state == Job.ACTIVE && it.id != job.id }) activateId = job.id else setState(job.id, Job.ACTIVE) },
+                        onActivate = { if (!company.state.linked && jobs.any { it.state == Job.ACTIVE && it.id != job.id }) activateId = job.id else setState(job.id, Job.ACTIVE) },
                         onPlan = { setState(job.id, Job.PLANNED) }, onComplete = { completeId = job.id },
-                        videos = videosOf(job.id), onVideo = { playVideo(it) }) {
+                        videos = videosOf(job.id), onVideo = { playVideo(it) }, sharing = company.sharing(job),
+                        onShareWithCompany = { shareId = job.id }, onChoose = { screen = "clash" }) {
                         val logs = remember(job.id, progressRevision) { progress.logs(job.id) }
                         val linkOn = remember(job.id, progressRevision) { progress.linkOn(job.id) }
                         if (serverReady || logs.isNotEmpty()) ProgressSection(logs, uploadingJobId == job.id, linkOn, changingLink,
@@ -994,7 +1042,9 @@ class MainActivity : ComponentActivity() {
                                     is DraftFinishResult.Saved -> {
                                         activeDraftId = ""; editor = null
                                         selectedId = current.id; screen = "detail"
-                                        if (finished.suggestActivation) activateId = current.id
+                                        val hides = company.state.let { it.linked && it.canEdit && it.access.wouldHide(current, company.sync.store.names).isNotEmpty() }
+                                        if (hides) shareId = current.id
+                                        else if (finished.suggestActivation) activateId = current.id
                                     }
                                     DraftFinishResult.Missing -> {
                                         activeDraftId = ""; editor = null
@@ -1003,11 +1053,11 @@ class MainActivity : ComponentActivity() {
                                     }
                                 }
                             } else {
-                                val problem = validationError(current)
+                                val problem = validationError(current, SyncCategory.CLIENTS in company.state.hidden(current.id))
                                 if (problem != null) editorError(current, problem)
                                 else { editor = null; selectedId = editingId; screen = "detail" }
                             }
-                        }, videoCount = videosOf(current.id).size) {
+                        }, videoCount = videosOf(current.id).size, hidden = if (editingId.isBlank()) emptySet() else company.state.hidden(current.id)) {
                             VideoEditor(videosOf(current.id), VideoImports.saving[current.id] ?: 0, onRecord = { recordVideo(current.id) },
                                 onPick = { recordJobId = current.id; videoForUpdate = false; videoPicker.launch("video/*") }, onPlay = { playVideo(it) },
                                 onRemove = { videos.remove(current.id, it); VideoImports.revision++ })
@@ -1041,7 +1091,7 @@ class MainActivity : ComponentActivity() {
             if (it == 0) "" else "\n\n${toolCount(it)} still at this job. You can move ${if (it == 1) "it" else "them"} from Tools."
         }
         activateId?.let { id ->
-            val previous = jobs.firstOrNull { it.state == Job.ACTIVE && it.id != id }
+            val previous = if (company.state.linked) null else jobs.firstOrNull { it.state == Job.ACTIVE && it.id != id }
             AlertDialog(onDismissRequest = { activateId = null }, title = { Text(if (previous == null) "Activate this job now?" else "Make this the active job?") },
                 text = { Text(if (previous == null) "You can keep it planned and activate it later." else "${previous.label} will move back to planned. Only one job can be active.") },
                 confirmButton = { TextButton(onClick = { setState(id, Job.ACTIVE); activateId = null }) { Text("Activate") } },
@@ -1070,9 +1120,25 @@ class MainActivity : ComponentActivity() {
             dismissButton = { TextButton(onClick = { completeId = null }) { Text("Cancel") } }) }
         deleteJobId?.let { id -> AlertDialog(onDismissRequest = { deleteJobId = null },
             title = { Text("Delete ${jobs.firstOrNull { it.id == id }?.label ?: "job"}?") },
-            text = { Text("This moves the job, its materials, prices, photos, and videos to the Recycle bin in Settings. You can restore it later." + toolsLeft(id)) },
+            text = { Text((if (company.state.isCompany(id)) "This deletes the job from every phone in the company. A boss can restore it from Company phones."
+                else "This moves the job, its materials, prices, photos, and videos to the Recycle bin in Settings. You can restore it later.") + toolsLeft(id)) },
             confirmButton = { TextButton(onClick = { deleteSavedJob(id); deleteJobId = null }) { Text("Delete", color = MaterialTheme.colorScheme.error) } },
             dismissButton = { TextButton(onClick = { deleteJobId = null }) { Text("Cancel") } }) }
+        joinWith?.let { (server, code) -> AlertDialog(onDismissRequest = { joinWith = null },
+            title = { Text("Join this company?") },
+            text = { Text("Server: ${server.removePrefix("https://")}\n\nYour jobs are copied on this phone first, and stay private until you choose which to share.") },
+            confirmButton = { TextButton(onClick = { joinWith = null; company.join(server, code) { screen = "company_jobs" } }) { Text("Join") } },
+            dismissButton = { TextButton(onClick = { joinWith = null }) { Text("Cancel") } }) }
+        shareId?.let { id -> jobs.firstOrNull { it.id == id }?.let { job ->
+            val hides = company.state.access.wouldHide(job, company.sync.store.names)
+            AlertDialog(onDismissRequest = { shareId = null }, title = { Text("Share ${job.label} with the company?") },
+                text = { Text(if (!company.state.canEdit) "This phone can only view company jobs, so it can't share this one."
+                    else if (hides.isEmpty()) "Your boss will see it, and can show it on other phones." else hiddenWarning(hides)) },
+                confirmButton = { if (company.state.canEdit) TextButton(onClick = { shareId = null; company.local { company.sync.share(setOf(id)) } }) { Text("Share with company") } },
+                dismissButton = { TextButton(onClick = { shareId = null; company.local { company.sync.keepHere(id) } }) { Text("Only on this phone") } })
+        } }
+        if (company.message.isNotBlank()) AlertDialog(onDismissRequest = { company.message = "" }, title = { Text("Company phones") },
+            text = { Text(company.message) }, confirmButton = { TextButton(onClick = { company.message = "" }) { Text("OK") } })
         linkOffJobId?.let { id -> AlertDialog(onDismissRequest = { linkOffJobId = null },
             title = { Text("Are you sure?") },
             text = { Text("Your client won't be able to open the page for ${jobs.firstOrNull { it.id == id }?.label ?: "this job"} anymore. Sending the link again turns it back on.") },

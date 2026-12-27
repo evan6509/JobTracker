@@ -30,6 +30,12 @@ Install `app/build/outputs/apk/local/debug/app-local-debug.apk`. This **Job Trac
 
 Deleted jobs and drafts stay in the Recycle bin until restored or deleted forever. Their photos, materials, and prices are kept for restoration, and bin contents are not synced. Restoring an active job returns it to Planning. The optional **Skip confirmation for long swipes** setting moves a job or draft straight to the bin when swiped more than 70% to the left; shorter swipes still ask first.
 
+## Company phones
+
+**Company phones** keeps shared jobs in step between phones through your own server. A boss phone chooses which jobs and details each phone sees, and whether it can edit. Set one up with the server address and password from Settings, then use **Add a phone** to show a code that the next phone scans or types in. Phones refresh about once a minute while the app is open. Edits made offline are sent later, and if two people change the same detail, the app asks which version to keep. Jobs stay **Only on this phone** until you share them, and the phone's jobs, drafts, and photos are copied before it is first linked. Videos are not shared.
+
+To try it with made-up jobs, run `./gradlew :app:assembleTrialDebug`. **Job Tracker Trial** installs beside the other apps with its own storage. The company tests run against a local copy of the server, and are skipped unless `COMPANY_SERVER` is its folder and `COMPANY_NODE` is Node 22 or newer.
+
 ## Estimate requests from a website
 
 This is optional and stays hidden until it is set up. When a customer sends the free-estimate form on your website, your server saves it. In the app, open **Estimate requests** to call the customer, start a draft job with their answers, or delete the request.

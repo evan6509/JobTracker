@@ -42,6 +42,15 @@ import com.evanchubbuck.jobtracker.ui.theme.LocalLook
 import java.util.Locale
 
 private val editorSections = listOf("Clients", "Job site", "Schedule", "Work details", "Materials", "External contractors", "Photos and videos", "Review")
+/** The detail each section edits. The first holds two, and the last is the summary. */
+private val editorGroups = listOf(null, SyncCategory.SITE, SyncCategory.SCHEDULE, SyncCategory.WORK, SyncCategory.INVENTORY, SyncCategory.WORKERS, SyncCategory.PHOTOS, null)
+
+@Composable
+private fun HiddenDetail(title: String) = EditorCard {
+    Text(title, color = UiInk, fontWeight = FontWeight.SemiBold)
+    Text("Hidden by your boss", color = editorMuted)
+}
+
 private enum class PastStartPrompt { SET_DATE, SECTION, FINISH }
 private val editorMuted @Composable get() = MaterialTheme.colorScheme.onSurfaceVariant
 
@@ -50,7 +59,8 @@ private val editorMuted @Composable get() = MaterialTheme.colorScheme.onSurfaceV
 internal fun EditorScreen(job: Job, step: Int, existing: Boolean, error: String, modifier: Modifier,
     onChange: (Job) -> Unit, onStep: (Int) -> Unit, onPickPhotos: () -> Unit,
     onTakePhoto: () -> Unit, onPhoto: (String) -> Unit, onRemovePhoto: (String) -> Unit,
-    onNavigate: () -> Unit, onFinish: () -> Unit, videoCount: Int = 0, videos: @Composable () -> Unit = {}) {
+    onNavigate: () -> Unit, onFinish: () -> Unit, videoCount: Int = 0, hidden: Set<SyncCategory> = emptySet(), videos: @Composable () -> Unit = {}) {
+    val needsClient = SyncCategory.CLIENTS !in hidden && job.clients.none { it.name.isNotBlank() }
     val focus = LocalFocusManager.current
     var showMissingClientName by remember(job.id) { mutableStateOf(false) }
     var pastStartPrompt by remember(job.id) { mutableStateOf<PastStartPrompt?>(null) }
@@ -80,7 +90,7 @@ internal fun EditorScreen(job: Job, step: Int, existing: Boolean, error: String,
     fun goToSection(target: Int): Boolean {
         focus.clearFocus()
         if (target == step) return true
-        if (step == 0 && target > step && job.clients.none { it.name.isNotBlank() }) {
+        if (step == 0 && target > step && needsClient) {
             showMissingClientName = true
             return false
         }
@@ -97,8 +107,8 @@ internal fun EditorScreen(job: Job, step: Int, existing: Boolean, error: String,
     }
     fun finish() {
         focus.clearFocus()
-        if (validationError(job) != null) {
-            if (job.clients.none { it.name.isNotBlank() }) showMissingClientName = true
+        if (validationError(job, SyncCategory.CLIENTS in hidden) != null) {
+            if (needsClient) showMissingClientName = true
             onFinish()
         }
         else if (startIsPast(job) && acknowledgedPastStart != startKey(job)) pastStartPrompt = PastStartPrompt.FINISH
@@ -152,20 +162,23 @@ internal fun EditorScreen(job: Job, step: Int, existing: Boolean, error: String,
                     6 -> "Keep site, material, and progress pictures together."
                     else -> "Check the details. Tap a section to make changes."
                 }, color = editorMuted, style = MaterialTheme.typography.bodyMedium)
-                when (page) {
+                if (editorGroups[page].let { it != null && it in hidden }) HiddenDetail(editorSections[page])
+                else when (page) {
                     0 -> {
-                        EditorCard {
+                        if (SyncCategory.NAME in hidden) HiddenDetail("Job name")
+                        else EditorCard {
                             EditorField("Job title (optional)", job.title, { onChange(job.copy(title = it)) },
                                 helper = "Leave blank to use the first client's name.")
                         }
-                        job.clients.forEachIndexed { index, person ->
+                        if (SyncCategory.CLIENTS in hidden) HiddenDetail("Clients")
+                        else job.clients.forEachIndexed { index, person ->
                             PersonEditor(if (job.clients.size == 1) "Client details" else "Client ${index + 1}", person,
                                 showWork = false,
-                                showEmptyNameError = showMissingClientName && index == 0 && job.clients.none { it.name.isNotBlank() },
+                                showEmptyNameError = showMissingClientName && index == 0 && needsClient,
                                 onChange = { changed -> onChange(job.copy(clients = job.clients.toMutableList().also { it[index] = changed })) },
                                 onRemove = if (job.clients.size > 1) ({ onChange(job.copy(clients = job.clients.filterIndexed { i, _ -> i != index })) }) else null)
                         }
-                        AddEditorButton("Add another client") { onChange(job.copy(clients = job.clients + Person())) }
+                        if (SyncCategory.CLIENTS !in hidden) AddEditorButton("Add another client") { onChange(job.copy(clients = job.clients + Person())) }
                     }
                     1 -> EditorCard {
                         key(job.id) { JobSiteEditor(job.address, { onChange(job.copy(address = it)) }, onNavigate,
@@ -208,7 +221,8 @@ internal fun EditorScreen(job: Job, step: Int, existing: Boolean, error: String,
                                 EditorField("Item name", item.name, { value -> onChange(job.copy(inventory = job.inventory.toMutableList().also { it[index] = item.copy(name = value) })) })
                                 EditorField("Quantity", item.quantity, { value -> onChange(job.copy(inventory = job.inventory.toMutableList().also { it[index] = item.copy(quantity = value) })) },
                                     placeholder = "1")
-                                EditorField("Price (optional)", item.price, { value -> onChange(job.copy(inventory = job.inventory.toMutableList().also { it[index] = item.copy(price = value) })) },
+                                if (SyncCategory.COSTS in hidden) Text("Price: Hidden by your boss", color = editorMuted, style = MaterialTheme.typography.bodySmall)
+                                else EditorField("Price (optional)", item.price, { value -> onChange(job.copy(inventory = job.inventory.toMutableList().also { it[index] = item.copy(price = value) })) },
                                     keyboard = KeyboardType.Decimal, prefix = { Text("$") }, isError = !validMaterialPrice(item.price),
                                     helper = if (!validMaterialPrice(item.price)) "Enter a price of zero or more, with up to two decimal places." else "Price for this entry, including its quantity")
                                 EditorField("Notes (optional)", item.notes, { value -> onChange(job.copy(inventory = job.inventory.toMutableList().also { it[index] = item.copy(notes = value) })) }, singleLine = false)
@@ -236,7 +250,7 @@ internal fun EditorScreen(job: Job, step: Int, existing: Boolean, error: String,
                                 color = editorMuted, style = MaterialTheme.typography.bodyMedium)
                         }
                         editorSections.take(7).forEachIndexed { index, title ->
-                            ReviewLine(title, editorSectionSummary(job, index, videoCount), index) { goToSection(it) }
+                            ReviewLine(title, if (editorGroups[index].let { it != null && it in hidden }) "Hidden by your boss" else editorSectionSummary(job, index, videoCount), index) { goToSection(it) }
                         }
                     }
                 }

@@ -6,10 +6,13 @@
 <data-extraction-rules>
     <cloud-backup>
         <exclude domain="sharedpref" path="release_download.xml" />
+        <exclude domain="sharedpref" path="company_key.xml" />
         <exclude domain="external" path="Download" />
+        <exclude domain="file" path="company_backup" />
     </cloud-backup>
     <device-transfer>
         <exclude domain="sharedpref" path="release_download.xml" />
+        <exclude domain="sharedpref" path="company_key.xml" />
         <exclude domain="external" path="Download" />
     </device-transfer>
 </data-extraction-rules>

@@ -370,7 +370,7 @@ class JobStore(context: Context) {
     }
 
     /** Apply only the user's changes to the latest saved snapshot; preserve concurrent sync additions. */
-    internal fun applyJobChanges(before: List<Job>, desired: List<Job>) = transaction {
+    internal fun applyJobChanges(before: List<Job>, desired: List<Job>, severalActive: Boolean = false) = transaction {
         val baseline = before.associateBy { it.id }
         val changes = desired.associateBy { it.id }
         val current = jobs()
@@ -383,7 +383,7 @@ class JobStore(context: Context) {
                 else -> applyLocalEdit(old, edited, latest).job
             }
         } + desired.filter { it.id !in baseline && current.none { currentJob -> currentJob.id == it.id } }
-        val activated = desired.firstOrNull { it.state == Job.ACTIVE && baseline[it.id]?.state != Job.ACTIVE }?.id
+        val activated = if (severalActive) null else desired.firstOrNull { it.state == Job.ACTIVE && baseline[it.id]?.state != Job.ACTIVE }?.id
         saveJobs(if (activated == null) result else result.map {
             if (it.state == Job.ACTIVE && it.id != activated) it.copy(state = Job.PLANNED) else it
         })

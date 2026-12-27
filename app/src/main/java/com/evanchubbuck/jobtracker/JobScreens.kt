@@ -57,7 +57,8 @@ internal fun HomeScreen(jobs: List<Job>, draftCount: Int, modifier: Modifier, on
     onOpen: (String) -> Unit, onNavigate: (String) -> Unit, onScan: () -> Unit, onSync: () -> Unit,
     onReorder: (Int, Int) -> Unit, onDeleteJob: (String) -> Unit,
     onDeleteJobImmediately: (String) -> Unit, instantDeleteOnLongSwipe: Boolean,
-    requestCount: Int? = null, onRequests: () -> Unit = {}, toolTotal: Int = 0, onTools: () -> Unit = {}) {
+    requestCount: Int? = null, onRequests: () -> Unit = {}, toolTotal: Int = 0, onTools: () -> Unit = {},
+    companyNote: String = "", linked: Boolean = false, onCompany: () -> Unit = {}, sharing: (Job) -> JobSharing = { JobSharing() }) {
     val visible = jobs.filter { it.state != Job.COMPLETED }.sortedBy { it.priority }
     Column(modifier.padding(20.dp)) {
         Text("Your jobs", color = UiInk, style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
@@ -73,6 +74,9 @@ internal fun HomeScreen(jobs: List<Job>, draftCount: Int, modifier: Modifier, on
         GlassButton(onClick = onTools, modifier = Modifier.fillMaxWidth().padding(top = 10.dp)) {
             ToolPicture(R.drawable.tool_toolbox, 24.dp)
             Text("Tools ($toolTotal)", modifier = Modifier.padding(start = 8.dp))
+        }
+        if (companyNote.isNotBlank()) GlassCard(Modifier.fillMaxWidth().padding(top = 10.dp).clickable(onClick = onCompany)) {
+            Text("$companyNote  ›", color = UiInk, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(14.dp))
         }
         Spacer(Modifier.height(20.dp))
         if (visible.isEmpty()) {
@@ -93,6 +97,7 @@ internal fun HomeScreen(jobs: List<Job>, draftCount: Int, modifier: Modifier, on
             LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 items(visible, key = { it.id }) { job ->
                     val index = visible.indexOfFirst { it.id == job.id }
+                    val shared = sharing(job)
                     var drag by remember(job.id) { mutableFloatStateOf(0f) }
                     val currentIndex by rememberUpdatedState(index)
                     val currentLast by rememberUpdatedState(visible.lastIndex)
@@ -117,7 +122,7 @@ internal fun HomeScreen(jobs: List<Job>, draftCount: Int, modifier: Modifier, on
                             Column(Modifier.padding(18.dp)) {
                                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                                     Surface(shape = RoundedCornerShape(50), color = border.copy(alpha = 0.14f)) {
-                                        Text(job.displayState(), color = border, fontWeight = FontWeight.Bold,
+                                        Text(if (SyncCategory.STATUS in shared.hidden) "JOB" else job.displayState(), color = border, fontWeight = FontWeight.Bold,
                                             style = MaterialTheme.typography.labelSmall,
                                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp))
                                     }
@@ -129,6 +134,7 @@ internal fun HomeScreen(jobs: List<Job>, draftCount: Int, modifier: Modifier, on
                                 Text(job.label, color = UiInk, fontWeight = FontWeight.Bold,
                                     style = MaterialTheme.typography.titleLarge, maxLines = 2,
                                     overflow = TextOverflow.Ellipsis)
+                                if (shared.note.isNotBlank()) Text(shared.note, color = muted, style = MaterialTheme.typography.bodySmall)
                                 if (job.address.isNotBlank()) {
                                     Spacer(Modifier.height(12.dp))
                                     Row(horizontalArrangement = Arrangement.spacedBy(9.dp),
@@ -178,7 +184,9 @@ internal fun HomeScreen(jobs: List<Job>, draftCount: Int, modifier: Modifier, on
         Spacer(Modifier.height(12.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             GlassButton(onClick = onScan, modifier = Modifier.weight(1f)) { Text("Scan job QR") }
-            GlassButton(onClick = onSync, modifier = Modifier.weight(1f)) { Text("Sync phones") }
+            // Phone-to-phone sync would get around what the boss lets each phone see.
+            if (linked) GlassButton(onClick = onCompany, modifier = Modifier.weight(1f)) { Text("Company phones") }
+            else GlassButton(onClick = onSync, modifier = Modifier.weight(1f)) { Text("Sync phones") }
         }
     }
 }
@@ -220,7 +228,7 @@ internal fun SettingsScreen(appearance: Appearance, onAppearance: (Appearance) -
     instantDeleteOnLongSwipe: Boolean, onInstantDeleteOnLongSwipe: (Boolean) -> Unit,
     version: String, modifier: Modifier, onRecycleBin: () -> Unit,
     companyName: String, onCompanyName: (String) -> Unit,
-    serverUrl: String, onServerUrl: (String) -> Unit, serverKey: String, onServerKey: (String) -> Unit) {
+    serverUrl: String, onServerUrl: (String) -> Unit, serverKey: String, onServerKey: (String) -> Unit, onCompanyPhones: () -> Unit = {}) {
     Column(modifier.verticalScroll(rememberScrollState()).padding(20.dp)) {
         PageTitle("Settings", "")
         Text("Company", color = muted, style = MaterialTheme.typography.titleSmall)
@@ -246,6 +254,8 @@ internal fun SettingsScreen(appearance: Appearance, onAppearance: (Appearance) -
                 supportingText = { Text("Optional. Shows estimate requests and sends progress updates to your clients' pages. Saved automatically.") },
                 modifier = Modifier.fillMaxWidth().padding(16.dp))
         }
+        Spacer(Modifier.height(10.dp))
+        GlassButton(onClick = onCompanyPhones, modifier = Modifier.fillMaxWidth()) { Text("Company phones") }
         Spacer(Modifier.height(20.dp))
         Text("Appearance", color = muted, style = MaterialTheme.typography.titleSmall)
         Spacer(Modifier.height(8.dp))
@@ -417,12 +427,16 @@ internal fun DetailScreen(job: Job, modifier: Modifier, onEdit: (Int) -> Unit,
     onCall: (String) -> Unit, onPhoto: (String) -> Unit, onShare: () -> Unit, onPdf: () -> Unit,
     qrSharing: Boolean, pdfSharing: Boolean,
     onActivate: () -> Unit, onPlan: () -> Unit, onComplete: () -> Unit,
-    videos: List<String> = emptyList(), onVideo: (String) -> Unit = {}, progress: @Composable () -> Unit) {
+    videos: List<String> = emptyList(), onVideo: (String) -> Unit = {}, sharing: JobSharing = JobSharing(),
+    onShareWithCompany: () -> Unit = {}, onChoose: () -> Unit = {}, progress: @Composable () -> Unit) {
+    val hidden = sharing.hidden
+    val edit: ((Int) -> Unit)? = if (sharing.canEdit) onEdit else null
     var shareSheetOpen by remember { mutableStateOf(false) }
     Column(modifier.verticalScroll(rememberScrollState()).padding(20.dp)) {
-        Text(job.displayState(), color = if (job.state == Job.ACTIVE) green else muted, fontWeight = FontWeight.Bold)
+        if (SyncCategory.STATUS !in hidden) Text(job.displayState(), color = if (job.state == Job.ACTIVE) green else muted, fontWeight = FontWeight.Bold)
         PageTitle(job.label, if (job.state == Job.COMPLETED) "Saved in history" else "Everything you need on-site")
-        when (job.state) {
+        JobSharingCard(sharing, onShareWithCompany, onChoose)
+        if (SyncCategory.STATUS !in hidden && sharing.canEdit) when (job.state) {
             Job.ACTIVE, Job.PLANNED -> Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (job.state == Job.ACTIVE) {
                     GlassButton(onClick = onPlan, modifier = Modifier.weight(1f)) { Text("Move to Planning") }
@@ -438,23 +452,23 @@ internal fun DetailScreen(job: Job, modifier: Modifier, onEdit: (Int) -> Unit,
         GlassButton(onClick = { shareSheetOpen = true }, modifier = Modifier.fillMaxWidth()) { Text("Share job") }
         Spacer(Modifier.height(20.dp))
         progress()
-        DetailSection("Clients", 0, onEdit) {
+        DetailSection("Clients", 0, edit, SyncCategory.CLIENTS in hidden) {
             job.clients.forEach { person ->
                 Text(person.name, fontWeight = FontWeight.SemiBold, color = UiInk)
                 if (person.phone.isNotBlank()) TextButton(onClick = { onCall(person.phone) },
                     contentPadding = PaddingValues(horizontal = 0.dp, vertical = 8.dp)) { Text("Call ${displayPhone(person.phone)}") }
             }
         }
-        DetailSection("Job site", 1, onEdit) {
+        DetailSection("Job site", 1, edit, SyncCategory.SITE in hidden) {
             Text(job.address.ifBlank { "No address yet" }, color = UiInk)
         }
-        DetailSection("Schedule", 2, onEdit) {
+        DetailSection("Schedule", 2, edit, SyncCategory.SCHEDULE in hidden) {
             Text(scheduleSummary(job, LocalJobTimeFormat.current), color = UiInk)
             Spacer(Modifier.height(8.dp))
             Text("Calendar events you already saved are not changed by edits.", color = muted, style = MaterialTheme.typography.bodySmall)
         }
-        DetailSection("Work details", 3, onEdit) { Text(job.description.ifBlank { "No details yet" }, color = UiInk) }
-        DetailSection("Materials", 4, onEdit) {
+        DetailSection("Work details", 3, edit, SyncCategory.WORK in hidden) { Text(job.description.ifBlank { "No details yet" }, color = UiInk) }
+        DetailSection("Materials", 4, edit, SyncCategory.INVENTORY in hidden) {
             if (job.inventory.isEmpty()) Text("No items planned", color = muted)
             job.inventory.filter { it.name.isNotBlank() }.forEach { item ->
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -464,12 +478,13 @@ internal fun DetailScreen(job: Job, modifier: Modifier, onEdit: (Int) -> Unit,
                 if (item.notes.isNotBlank()) Text(item.notes, color = muted)
                 Spacer(Modifier.height(8.dp))
             }
+            if (SyncCategory.COSTS in hidden && job.inventory.isNotEmpty()) Text("Prices: Hidden by your boss", color = muted, style = MaterialTheme.typography.bodySmall)
             if (job.inventory.any { it.price.isNotBlank() }) {
                 HorizontalDivider(Modifier.padding(vertical = 8.dp))
                 Text("Total of entered prices: ${materialTotal(job.inventory).asMoney()}", color = UiInk, fontWeight = FontWeight.SemiBold)
             }
         }
-        DetailSection("External contractors", 5, onEdit, bottomPadding = 4.dp) {
+        DetailSection("External contractors", 5, edit, SyncCategory.WORKERS in hidden, bottomPadding = 4.dp) {
             if (job.workers.isEmpty()) Text("None added", color = muted)
             job.workers.forEach { worker ->
                 Text(worker.name.ifBlank { "Unnamed contractor" }, color = UiInk, fontWeight = FontWeight.SemiBold)
@@ -479,13 +494,14 @@ internal fun DetailScreen(job: Job, modifier: Modifier, onEdit: (Int) -> Unit,
                     contentPadding = PaddingValues(0.dp)) { Text("Call ${displayPhone(worker.phone)}") }
             }
         }
-        DetailSection("Photos and videos", 6, onEdit) {
+        DetailSection("Photos and videos", 6, edit, SyncCategory.PHOTOS in hidden) {
             if (job.photos.isEmpty() && videos.isEmpty()) Text("No photos or videos yet", color = muted)
             job.photos.forEachIndexed { index, path ->
                 Row(Modifier.fillMaxWidth().clickable { onPhoto(path) }.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     PhotoImage(path, Modifier.size(72.dp)); Spacer(Modifier.width(12.dp)); Text("Photo ${index + 1} · view", color = UiInk)
                 }
             }
+            if (videos.isNotEmpty() && sharing.company) Text("Videos: Only on this phone", color = muted, style = MaterialTheme.typography.bodySmall)
             videos.forEachIndexed { index, path -> VideoRow(path, index + 1, { onVideo(path) }) }
         }
         Spacer(Modifier.height(30.dp))
@@ -520,17 +536,18 @@ internal fun DetailScreen(job: Job, modifier: Modifier, onEdit: (Int) -> Unit,
 }
 
 @Composable
-private fun DetailSection(title: String, step: Int, onEdit: (Int) -> Unit,
+private fun DetailSection(title: String, step: Int, onEdit: ((Int) -> Unit)?, hidden: Boolean,
     bottomPadding: Dp = 16.dp, content: @Composable () -> Unit) {
     GlassCard(Modifier.fillMaxWidth().padding(bottom = 12.dp)) {
         Column(Modifier.padding(start = 16.dp, top = 0.dp, end = 16.dp, bottom = bottomPadding)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text(title, color = UiInk, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                TextButton(onClick = { onEdit(step) }) { Text("Edit") }
+                if (onEdit != null && !hidden) TextButton(onClick = { onEdit(step) }) { Text("Edit") }
+                else Spacer(Modifier.height(48.dp))
             }
             HorizontalDivider()
             Spacer(Modifier.height(10.dp))
-            content()
+            if (hidden) Text("Hidden by your boss", color = muted, modifier = Modifier.padding(bottom = 16.dp - bottomPadding)) else content()
         }
     }
 }
@@ -610,7 +627,9 @@ private fun ReviewText(label: String, value: String) {
 
 @Composable
 internal fun PhotoImage(path: String, modifier: Modifier) {
-    val bitmap = remember(path) { sampledBitmap(path) }
-    if (bitmap == null) Box(modifier.background(Color.LightGray), contentAlignment = Alignment.Center) { Text("Missing photo", color = muted, textAlign = TextAlign.Center) }
+    val bitmap = remember(path, PhotoFiles.revision) { sampledBitmap(path) }
+    if (bitmap == null) Box(modifier.background(Color.LightGray), contentAlignment = Alignment.Center) {
+        Text(if (java.io.File(path).name.startsWith(COMPANY_PHOTO_PREFIX)) "Photo still uploading" else "Missing photo", color = muted, textAlign = TextAlign.Center)
+    }
     else Image(bitmap.asImageBitmap(), contentDescription = "Reference photo", modifier = modifier)
 }
