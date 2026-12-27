@@ -2,6 +2,7 @@ package com.evanchubbuck.jobtracker
 
 import android.content.Context
 import android.content.SharedPreferences
+import androidx.core.content.edit
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
@@ -55,10 +56,14 @@ class JobStore(context: Context) {
 
     init { transaction { migrateMaterials() } }
 
+    // KTX edit(commit = true) discards the result. Migration and sync must report a failed write.
+    private fun commitChanges(message: String, update: SharedPreferences.Editor.() -> Unit) {
+        check(prefs.edit().apply(update).commit()) { message }
+    }
+
     /** Move old expense rows into materials atomically; keep every row and its original amount. */
     private fun migrateMaterials() {
         if (prefs.getInt("materials_schema", 0) >= 1) return
-        val editor = prefs.edit()
         fun migrate(jobJson: JSONObject, costs: JSONArray, costStamp: Long, stamps: JSONObject): JSONObject {
             SyncCategory.entries.forEach { category ->
                 if (!stamps.has(category.name)) stamps.put(category.name, jobJson.optLong("updatedAt"))
@@ -81,35 +86,37 @@ class JobStore(context: Context) {
             }
             return jobJson
         }
-        fun migrateLive(job: JSONObject): JSONObject {
+        fun SharedPreferences.Editor.migrateLive(job: JSONObject): JSONObject {
             val id = job.getString("id")
             val oldStamps = prefs.getString("field_updated_$id", null)?.let(::JSONObject)
                 ?: JSONObject().apply { SyncCategory.entries.forEach { put(it.name, job.optLong("updatedAt")) } }
             migrate(job, JSONArray(prefs.getString("costs_$id", "[]")), prefs.getLong("costs_updated_$id", 0), oldStamps)
-            editor.putString("field_updated_$id", oldStamps.toString()).remove("costs_$id").remove("costs_updated_$id")
+            putString("field_updated_$id", oldStamps.toString()).remove("costs_$id").remove("costs_updated_$id")
             return job
         }
-        for (key in listOf("jobs", "drafts")) {
-            if (prefs.contains(key)) {
-                val array = JSONArray(prefs.getString(key, "[]"))
-                for (index in 0 until array.length()) migrateLive(array.getJSONObject(index))
-                editor.putString(key, array.toString())
+        commitChanges("Could not save materials. Please reopen Job Tracker.") {
+            for (key in listOf("jobs", "drafts")) {
+                if (prefs.contains(key)) {
+                    val array = JSONArray(prefs.getString(key, "[]"))
+                    for (index in 0 until array.length()) migrateLive(array.getJSONObject(index))
+                    putString(key, array.toString())
+                }
             }
-        }
-        prefs.getString("draft", null)?.let { editor.putString("draft", migrateLive(JSONObject(it)).toString()) }
-        if (prefs.contains("recycle_bin")) {
-            val bin = JSONArray(prefs.getString("recycle_bin", "[]"))
-            for (index in 0 until bin.length()) {
-                val entry = bin.getJSONObject(index)
-                val stamps = entry.optJSONObject("fieldUpdated") ?: JSONObject()
-                migrate(entry.getJSONObject("job"), entry.optJSONArray("costs") ?: JSONArray(),
-                    entry.optLong("costUpdatedAt"), stamps)
-                entry.put("fieldUpdated", stamps).remove("costs")
-                entry.remove("costUpdatedAt")
+            prefs.getString("draft", null)?.let { putString("draft", migrateLive(JSONObject(it)).toString()) }
+            if (prefs.contains("recycle_bin")) {
+                val bin = JSONArray(prefs.getString("recycle_bin", "[]"))
+                for (index in 0 until bin.length()) {
+                    val entry = bin.getJSONObject(index)
+                    val stamps = entry.optJSONObject("fieldUpdated") ?: JSONObject()
+                    migrate(entry.getJSONObject("job"), entry.optJSONArray("costs") ?: JSONArray(),
+                        entry.optLong("costUpdatedAt"), stamps)
+                    entry.put("fieldUpdated", stamps).remove("costs")
+                    entry.remove("costUpdatedAt")
+                }
+                putString("recycle_bin", bin.toString())
             }
-            editor.putString("recycle_bin", bin.toString())
+            putInt("materials_schema", 1)
         }
-        check(editor.putInt("materials_schema", 1).commit()) { "Could not save materials. Please reopen Job Tracker." }
     }
 
     fun jobs(): List<Job> = transaction {
@@ -130,14 +137,15 @@ class JobStore(context: Context) {
         val job = current.firstOrNull { it.id == id } ?: return false
         val entry = RecycledJob(job, draft, step = if (draft) draftStep(id) else 0,
             fieldStamps = fieldStamps(job), priceStamps = materialPriceStamps(job))
-        val editor = prefs.edit().putString("recycle_bin", recycleJson(recycled() + entry))
-        if (draft) {
-            writeDrafts(editor, current.filterNot { it.id == id })
-            editor.remove("draft_step_$id")
-        } else {
-            editor.putString("jobs", jobsJson(current.filterNot { it.id == id }))
+        prefs.edit {
+            putString("recycle_bin", recycleJson(recycled() + entry))
+            if (draft) {
+                writeDrafts(current.filterNot { it.id == id })
+                remove("draft_step_$id")
+            } else {
+                putString("jobs", jobsJson(current.filterNot { it.id == id }))
+            }
         }
-        editor.apply()
         return true
     }
 
@@ -165,18 +173,17 @@ class JobStore(context: Context) {
         SyncCategory.entries.forEach { category ->
             if (entry.job.syncValue(category) != restored.syncValue(category)) stamps[category] = restored.updatedAt
         }
-        val editor = prefs.edit().putString("recycle_bin", recycleJson(bin.filterNot { it.id == entryId }))
-            .putString("field_updated_${restored.id}", JSONObject().apply {
-                stamps.forEach { (category, time) -> put(category.name, time) }
-            }.toString())
-            .putString("price_updated_${restored.id}", priceStampsJson(prices))
-        if (entry.draft) {
-            writeDrafts(editor, liveDrafts + restored)
-            editor.putInt("draft_step_${restored.id}", entry.step)
-        } else {
-            editor.putString("jobs", jobsJson(liveJobs + restored))
+        prefs.edit {
+            putString("recycle_bin", recycleJson(bin.filterNot { it.id == entryId }))
+            putString("field_updated_${restored.id}", fieldStampsJson(stamps))
+            putString("price_updated_${restored.id}", priceStampsJson(prices))
+            if (entry.draft) {
+                writeDrafts(liveDrafts + restored)
+                putInt("draft_step_${restored.id}", entry.step)
+            } else {
+                putString("jobs", jobsJson(liveJobs + restored))
+            }
         }
-        editor.apply()
         return RecycleRestoreResult.RESTORED
     }
 
@@ -185,11 +192,12 @@ class JobStore(context: Context) {
         val removed = bin.filter { it.id in entryIds }
         val remaining = bin.filterNot { it.id in entryIds }
         val liveIds = (jobs() + drafts()).map { it.id }.toSet() + remaining.map { it.job.id }
-        val editor = prefs.edit().putString("recycle_bin", recycleJson(remaining))
-        removed.filter { it.job.id !in liveIds }.forEach {
-            editor.remove("field_updated_${it.job.id}").remove("price_updated_${it.job.id}")
+        prefs.edit {
+            putString("recycle_bin", recycleJson(remaining))
+            removed.filter { it.job.id !in liveIds }.forEach {
+                remove("field_updated_${it.job.id}").remove("price_updated_${it.job.id}")
+            }
         }
-        editor.apply()
         return removed
     }
 
@@ -210,7 +218,7 @@ class JobStore(context: Context) {
     }
 
     fun saveDraftStep(id: String, step: Int): Unit = transaction {
-        prefs.edit().putInt("draft_step_$id", step.coerceIn(0, 7)).apply()
+        prefs.edit { putInt("draft_step_$id", step.coerceIn(0, 7)) }
     }
 
     internal fun createDraft(): Job? = transaction {
@@ -228,7 +236,7 @@ class JobStore(context: Context) {
 
     fun deleteDraft(id: String): Unit = transaction {
         saveDrafts(drafts().filterNot { it.id == id })
-        prefs.edit().remove("draft_step_$id").apply()
+        prefs.edit { remove("draft_step_$id") }
     }
 
     /** Finish the current stored draft, retaining a saved copy if one already exists. */
@@ -250,30 +258,28 @@ class JobStore(context: Context) {
         }
         val stamps = if (saved != null) fieldStamps(saved) else changedFieldStamps(draft, result)
         val priceStamps = if (saved != null) materialPriceStamps(saved) else changedPriceStamps(draft, result)
-        val editor = prefs.edit()
-            .putString("jobs", jobsJson(if (saved != null) existingJobs else existingJobs + result))
-            .putString("field_updated_$id", fieldStampsJson(stamps))
-            .putString("price_updated_$id", priceStampsJson(priceStamps))
-            .remove("draft_step_$id")
-        writeDrafts(editor, existingDrafts.filterNot { it.id == id })
-        editor.apply()
+        prefs.edit {
+            putString("jobs", jobsJson(if (saved != null) existingJobs else existingJobs + result))
+            putString("field_updated_$id", fieldStampsJson(stamps))
+            putString("price_updated_$id", priceStampsJson(priceStamps))
+            remove("draft_step_$id")
+            writeDrafts(existingDrafts.filterNot { it.id == id })
+        }
         DraftFinishResult.Saved(suggestActivation = saved == null && existingJobs.none { it.state == Job.ACTIVE })
     }
 
     fun saveDrafts(drafts: List<Job>): Unit = transaction {
         require(drafts.size <= 3 && drafts.map { it.id }.distinct().size == drafts.size)
-        prefs.edit().also { writeDrafts(it, drafts) }.apply()
+        prefs.edit { writeDrafts(drafts) }
     }
 
-    private fun writeDrafts(editor: SharedPreferences.Editor, drafts: List<Job>) {
+    private fun SharedPreferences.Editor.writeDrafts(drafts: List<Job>) {
         val array = JSONArray().apply { drafts.forEach { put(it.toJson()) } }
-        val legacyId = if (!prefs.contains("drafts")) this.drafts().firstOrNull()?.id else null
-        editor.apply {
-            if (legacyId != null && drafts.any { it.id == legacyId } && !prefs.contains("draft_step_$legacyId")) {
-                putInt("draft_step_$legacyId", prefs.getInt("draft_step", 0).coerceIn(0, 7))
-            }
-            putString("drafts", array.toString()).remove("draft").remove("draft_step")
+        val legacyId = if (!prefs.contains("drafts")) this@JobStore.drafts().firstOrNull()?.id else null
+        if (legacyId != null && drafts.any { it.id == legacyId } && !prefs.contains("draft_step_$legacyId")) {
+            putInt("draft_step_$legacyId", prefs.getInt("draft_step", 0).coerceIn(0, 7))
         }
+        putString("drafts", array.toString()).remove("draft").remove("draft_step")
     }
 
     fun saveJobs(jobs: List<Job>, trackChanges: Boolean = true): Unit = transaction {
@@ -284,7 +290,7 @@ class JobStore(context: Context) {
         } else jobs
         val array = JSONArray()
         saved.forEach { array.put(it.toJson()) }
-        prefs.edit().putString("jobs", array.toString()).apply()
+        prefs.edit { putString("jobs", array.toString()) }
     }
 
     internal fun fieldStamps(job: Job): Map<SyncCategory, Long> = transaction {
@@ -296,7 +302,7 @@ class JobStore(context: Context) {
     }
 
     internal fun saveFieldStamps(id: String, stamps: Map<SyncCategory, Long>): Unit = transaction {
-        prefs.edit().putString("field_updated_$id", fieldStampsJson(stamps)).apply()
+        prefs.edit { putString("field_updated_$id", fieldStampsJson(stamps)) }
     }
 
     internal fun materialPriceStamps(job: Job): Map<String, Long> = transaction {
@@ -313,15 +319,16 @@ class JobStore(context: Context) {
         require(jobs.map { it.id }.distinct().size == jobs.size)
         require(drafts.size <= 3 && drafts.map { it.id }.distinct().size == drafts.size)
         require(drafts.none { draft -> jobs.any { it.id == draft.id } })
-        val editor = prefs.edit().putString("jobs", jobsJson(jobs))
-        writeDrafts(editor, drafts)
-        this.drafts().filterNot { old -> drafts.any { it.id == old.id } }.forEach {
-            editor.remove("draft_step_${it.id}")
+        commitChanges("Could not save synced jobs. Please try again.") {
+            putString("jobs", jobsJson(jobs))
+            writeDrafts(drafts)
+            this@JobStore.drafts().filterNot { old -> drafts.any { it.id == old.id } }.forEach {
+                remove("draft_step_${it.id}")
+            }
+            stamps.forEach { (id, values) -> putString("field_updated_$id", fieldStampsJson(values)) }
+            priceStamps.forEach { (id, values) -> putString("price_updated_$id", priceStampsJson(values)) }
+            draftSteps.forEach { (id, step) -> putInt("draft_step_$id", step.coerceIn(0, 7)) }
         }
-        stamps.forEach { (id, values) -> editor.putString("field_updated_$id", fieldStampsJson(values)) }
-        priceStamps.forEach { (id, values) -> editor.putString("price_updated_$id", priceStampsJson(values)) }
-        draftSteps.forEach { (id, step) -> editor.putInt("draft_step_$id", step.coerceIn(0, 7)) }
-        check(editor.commit()) { "Could not save synced jobs. Please try again." }
     }
 
     internal fun syncSnapshot(): SyncStoreSnapshot = transaction {
@@ -418,9 +425,10 @@ class JobStore(context: Context) {
         val saved = if (changed) valid.copy(updatedAt = localRevision(old, valid)) else valid
         val stamps = changedFieldStamps(old, saved)
         val prices = changedPriceStamps(old, saved)
-        val editor = prefs.edit().putString("price_updated_${saved.id}", priceStampsJson(prices))
-        if (old == null || stamps != fieldStamps(old)) editor.putString("field_updated_${saved.id}", fieldStampsJson(stamps))
-        editor.apply()
+        prefs.edit {
+            putString("price_updated_${saved.id}", priceStampsJson(prices))
+            if (old == null || stamps != fieldStamps(old)) putString("field_updated_${saved.id}", fieldStampsJson(stamps))
+        }
         return saved
     }
 

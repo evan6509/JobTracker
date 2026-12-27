@@ -7,6 +7,7 @@ import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -124,9 +125,14 @@ internal fun EditorScreen(job: Job, step: Int, existing: Boolean, error: String,
                     selectedContentColor = MaterialTheme.colorScheme.primary,
                     unselectedContentColor = editorMuted,
                     text = {
-                        val amount = (1f - abs(pager.currentPage + pager.currentPageOffsetFraction - index)).coerceIn(0f, 1f)
-                        Text(title, color = lerp(editorMuted, MaterialTheme.colorScheme.primary, amount),
-                            maxLines = 1, fontWeight = FontWeight.SemiBold)
+                        val inactive = editorMuted
+                        val active = MaterialTheme.colorScheme.primary
+                        BasicText(title, maxLines = 1,
+                            style = LocalTextStyle.current.copy(fontWeight = FontWeight.SemiBold),
+                            color = {
+                                val distance = abs(pager.currentPage + pager.currentPageOffsetFraction - index)
+                                lerp(inactive, active, (1f - distance).coerceIn(0f, 1f))
+                            })
                     })
             }
         }

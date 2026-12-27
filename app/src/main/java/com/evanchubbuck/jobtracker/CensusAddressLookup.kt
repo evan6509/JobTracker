@@ -1,6 +1,7 @@
 package com.evanchubbuck.jobtracker
 
 import android.net.Uri
+import androidx.core.net.toUri
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
@@ -97,7 +98,7 @@ internal class CensusAddressLookup : AddressLookup {
         if (countryCode != "US" || !isCompleteUsAddress(query)) return emptyList()
         val key = censusAddressLine(query)
         cache[key]?.let { return it }
-        val uri = Uri.parse("https://geocoding.geo.census.gov/geocoder/locations/onelineaddress").buildUpon()
+        val uri = "https://geocoding.geo.census.gov/geocoder/locations/onelineaddress".toUri().buildUpon()
             .appendQueryParameter("address", key)
             .appendQueryParameter("benchmark", "Public_AR_Current")
             .appendQueryParameter("format", "json").build()

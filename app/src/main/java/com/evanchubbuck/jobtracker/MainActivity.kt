@@ -39,8 +39,10 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.core.net.toUri
 import androidx.core.view.WindowCompat
 import androidx.core.content.ContextCompat
+import androidx.core.content.edit
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.repeatOnLifecycle
@@ -81,7 +83,10 @@ class MainActivity : ComponentActivity() {
             }
             PhoneTimeFormat {
                 JobTrackerTheme(darkTheme = darkMode) {
-                    JobTrackerApp(darkMode) { enabled -> darkMode = enabled; prefs.edit().putBoolean("dark_mode", enabled).apply() }
+                    JobTrackerApp(darkMode) { enabled ->
+                        darkMode = enabled
+                        prefs.edit { putBoolean("dark_mode", enabled) }
+                    }
                 }
             }
         }
@@ -355,7 +360,7 @@ class MainActivity : ComponentActivity() {
             try { startActivity(intent) } catch (_: ActivityNotFoundException) { message = failure }
         }
         fun navigate(address: String) {
-            if (address.isNotBlank()) launch(Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=${Uri.encode(address)}")), "No map app is available.")
+            if (address.isNotBlank()) launch(Intent(Intent.ACTION_VIEW, "geo:0,0?q=${Uri.encode(address)}".toUri()), "No map app is available.")
         }
         fun calendar(job: Job) {
             val range = calendarRange(job)
@@ -609,20 +614,20 @@ class MainActivity : ComponentActivity() {
                     qrSharing, { enabled ->
                         if (enabled || pdfSharing) {
                             qrSharing = enabled
-                            settings.edit().putBoolean("share_qr", enabled).apply()
+                            settings.edit { putBoolean("share_qr", enabled) }
                         }
                     }, pdfSharing, { enabled ->
                         if (enabled || qrSharing) {
                             pdfSharing = enabled
-                            settings.edit().putBoolean("share_pdf", enabled).apply()
+                            settings.edit { putBoolean("share_pdf", enabled) }
                         }
                     }, instantDeleteOnLongSwipe, { enabled ->
                         instantDeleteOnLongSwipe = enabled
-                        settings.edit().putBoolean("instant_draft_delete", enabled).apply()
+                        settings.edit { putBoolean("instant_draft_delete", enabled) }
                     }, installedVersion, area, onRecycleBin = { recycled = store.recycled(); screen = "recycle_bin" },
                     companyName = companyName, onCompanyName = { value ->
                         companyName = value
-                        settings.edit().putString("company_name", value).apply()
+                        settings.edit { putString("company_name", value) }
                     })
                 "recycle_bin" -> RecycleBinScreen(recycled, area, onRestore = { restoreRecycled(it) },
                     onDeleteForever = { deleteRecycledForever(it) })
@@ -637,7 +642,7 @@ class MainActivity : ComponentActivity() {
                 }, area)
                 "detail" -> jobs.firstOrNull { it.id == selectedId }?.let { job ->
                     DetailScreen(job, area, onEdit = { openEditor(job.id, it) },
-                        onCall = { phone -> launch(Intent(Intent.ACTION_DIAL, Uri.parse("tel:${Uri.encode(phone)}")), "No phone app is available.") },
+                        onCall = { phone -> launch(Intent(Intent.ACTION_DIAL, "tel:${Uri.encode(phone)}".toUri()), "No phone app is available.") },
                         onPhoto = { photoPath = it }, onShare = { screen = "share" }, onPdf = {
                             pdfOptions = JobPdfOptions.forJob(job); screen = "client_pdf"
                         },
@@ -775,7 +780,7 @@ class MainActivity : ComponentActivity() {
                     Column(Modifier.verticalScroll(rememberScrollState())) {
                         Text(download.highlights.ifBlank { "The update is ready to install." })
                         TextButton(onClick = {
-                            val url = Uri.parse("https://github.com/evan6509/JobTracker/releases/tag/${download.tag}")
+                            val url = "https://github.com/evan6509/JobTracker/releases/tag/${download.tag}".toUri()
                             launch(Intent(Intent.ACTION_VIEW, url), "Couldn't open the release notes.")
                         }) { Text("Full release notes") }
                     }
