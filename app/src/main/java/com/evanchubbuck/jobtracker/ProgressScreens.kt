@@ -1,5 +1,7 @@
 package com.evanchubbuck.jobtracker
 
+import android.content.Context
+import android.text.format.DateFormat
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -18,6 +20,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -34,18 +37,20 @@ internal fun displayLogDate(date: String): String = runCatching {
     SimpleDateFormat("EEE, MMM d, yyyy", Locale.getDefault()).format(SimpleDateFormat("yyyy-MM-dd", Locale.US).parse(date)!!)
 }.getOrDefault(date)
 
-/** Daily progress card on the job detail screen: latest update first, then the job's history. */
+private fun displayLogTime(context: Context, log: ProgressLog) =
+    displayLogDate(log.date) + if (log.postedAt > 0) " · ${DateFormat.getTimeFormat(context).format(Date(log.postedAt))}" else ""
+
+/** Client updates card on the job detail screen: every update, latest first. */
 @Composable
 internal fun ProgressSection(logs: List<ProgressLog>, uploading: Boolean, linkOn: Boolean, changingLink: Boolean,
-                             onPost: () -> Unit, onRetry: () -> Unit, onPhoto: (String) -> Unit,
+                             onPost: () -> Unit, onEdit: (ProgressLog) -> Unit, onDelete: (ProgressLog) -> Unit, onRetry: () -> Unit, onPhoto: (String) -> Unit,
                              onSendLink: () -> Unit, onLinkOff: () -> Unit) {
+    val context = LocalContext.current
     GlassCard(Modifier.fillMaxWidth().padding(bottom = 12.dp)) {
         Column(Modifier.padding(16.dp)) {
             Text("Client updates", color = UiInk, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
             Spacer(Modifier.height(8.dp))
-            MainButton(onClick = onPost, modifier = Modifier.fillMaxWidth()) {
-                Text(if (logs.any { it.date == todayDate() }) "Edit today's update" else "Post today's update")
-            }
+            MainButton(onClick = onPost, modifier = Modifier.fillMaxWidth()) { Text("New update") }
             GlassButton(onClick = onSendLink, enabled = !changingLink, modifier = Modifier.fillMaxWidth()) { Text("Send client link") }
             if (linkOn) TextButton(onClick = onLinkOff, enabled = !changingLink) { Text("Turn off client link") }
             when {
@@ -63,7 +68,7 @@ internal fun ProgressSection(logs: List<ProgressLog>, uploading: Boolean, linkOn
             logs.forEach { log ->
                 HorizontalDivider(Modifier.padding(vertical = 10.dp))
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text(displayLogDate(log.date), color = UiInk, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                    Text(displayLogTime(context, log), color = UiInk, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                     Text("${log.percent}%", color = green, fontWeight = FontWeight.Bold)
                 }
                 LinearProgressIndicator(progress = { log.percent / 100f }, modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp))
@@ -72,25 +77,29 @@ internal fun ProgressSection(logs: List<ProgressLog>, uploading: Boolean, linkOn
                     log.photos.take(4).forEach { MediaThumb(it, Modifier.size(64.dp).clickable { onPhoto(it) }) }
                     if (log.photos.size > 4) Text("+${log.photos.size - 4}", color = muted, modifier = Modifier.align(Alignment.CenterVertically))
                 }
-                if (!log.uploaded) Text("Not sent yet", color = muted, style = MaterialTheme.typography.bodySmall)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(if (log.uploaded) "" else "Not sent yet", color = muted, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                    TextButton(onClick = { onEdit(log) }, enabled = !uploading) { Text("Edit") }
+                    TextButton(onClick = { onDelete(log) }, enabled = !uploading) { Text("Delete") }
+                }
             }
         }
     }
 }
 
-/** Write today's update: notes, percent complete, photos and videos. */
+/** Write a new update or correct an earlier one: notes, percent complete, photos and videos. */
 @Composable
-internal fun ProgressPostScreen(job: Job, date: String, notes: String, percent: Int, media: List<String>, saved: List<String>, savingVideos: Int,
+internal fun ProgressPostScreen(job: Job, editing: Boolean, date: String, notes: String, percent: Int, media: List<String>, saved: List<String>, savingVideos: Int,
                                 modifier: Modifier, onNotes: (String) -> Unit, onPercent: (Int) -> Unit, onUseSaved: (List<String>) -> Unit,
                                 onPickPhotos: () -> Unit, onTakePhoto: () -> Unit, onPickVideos: () -> Unit, onRecordVideo: () -> Unit,
                                 onRemove: (String) -> Unit, onOpen: (String) -> Unit, onPost: () -> Unit) {
     var choosing by rememberSaveable { mutableStateOf(false) }
     val room = UPDATE_MEDIA_MAX - media.size - savingVideos
     Column(modifier.verticalScroll(rememberScrollState()).padding(20.dp)) {
-        PageTitle("Today's update", "${job.label} · ${displayLogDate(date)}")
+        PageTitle(if (editing) "Edit update" else "New update", "${job.label} · ${displayLogDate(date)}")
         Text("Percent complete: $percent%", color = UiInk, fontWeight = FontWeight.SemiBold)
         Slider(value = percent.toFloat(), onValueChange = { onPercent(it.roundToInt()) }, valueRange = 0f..100f, steps = 19)
-        OutlinedTextField(notes, onNotes, label = { Text("What got done today?") }, minLines = 4,
+        OutlinedTextField(notes, onNotes, label = { Text("What got done?") }, minLines = 4,
             modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp))
         Text("Photos and videos", color = UiInk, fontWeight = FontWeight.SemiBold)
         Text("${media.size} of $UPDATE_MEDIA_MAX", color = muted, style = MaterialTheme.typography.bodySmall)
@@ -117,8 +126,9 @@ internal fun ProgressPostScreen(job: Job, date: String, notes: String, percent: 
         }
         if (room <= 0) Text("That's the most one update can hold.", color = muted)
         Spacer(Modifier.height(16.dp))
-        MainButton(onClick = onPost, enabled = savingVideos == 0, modifier = Modifier.fillMaxWidth()) { Text("Post update") }
-        Text("Your client sees this on the job's link, along with every earlier update. Posting again today replaces today's update.",
+        MainButton(onClick = onPost, enabled = savingVideos == 0, modifier = Modifier.fillMaxWidth()) { Text(if (editing) "Save and send" else "Post update") }
+        Text(if (editing) "This corrects the update your client already has. Your other updates stay as they are."
+            else "Your client sees this on the job's link, along with every earlier update.",
             color = muted, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp))
     }
     if (choosing) SavedMediaSheet(saved, media, room, onDismiss = { choosing = false }) { choosing = false; onUseSaved(it) }

@@ -148,7 +148,7 @@ class ToolScreensTest {
         progress.save("deck", ProgressLog("2026-01-02", "Footings poured", 20, emptyList(), uploaded = true))
         compose.activityRule.scenario.recreate()
         compose.onNodeWithText("Miller deck").performClick()
-        compose.onNodeWithText("Post today's update").performScrollTo().performClick()
+        compose.onNodeWithText("New update").performScrollTo().performClick()
         compose.onNodeWithText("Use ones saved in this job").performScrollTo().performClick()
         shot("saved_media")
         for (n in 1..26) {
@@ -166,6 +166,24 @@ class ToolScreensTest {
         assertEquals(25, posted.photos.size)
         assertTrue(posted.photos.all { File(it).isFile && File(it).parentFile == progress.photoDir })
         assertTrue("The job keeps its own photos", paths.all { File(it).isFile })
+
+        compose.onNodeWithText("New update").performScrollTo().performClick()
+        compose.onNodeWithText("0 of 25").assertExists()
+        compose.onNodeWithText("Post update").performScrollTo().performClick()
+        compose.waitForIdle()
+        assertEquals("Both of today's updates stay", listOf(0, 25, 0), progress.logs("deck").map { it.photos.size })
+        shot("updates")
+        compose.onAllNodesWithText("Edit").filter(hasAnySibling(hasText("Not sent yet")))[1].performScrollTo().performClick()
+        compose.onNodeWithText("25 of 25").assertExists()
+        shot("update_edit")
+        compose.onNodeWithText("Save and send").performScrollTo().performClick()
+        compose.waitForIdle()
+        assertEquals(listOf(0, 25, 0), progress.logs("deck").map { it.photos.size })
+        compose.onAllNodesWithText("Delete").filter(hasAnySibling(hasText("Not sent yet")))[1].performScrollTo().performClick()
+        compose.onNodeWithText("Are you sure?").assertExists()
+        compose.onNode(hasText("Delete") and hasAnyAncestor(isDialog())).performClick()
+        compose.waitUntil(10_000) { progress.logs("deck").size == 2 }
+        assertTrue(posted.photos.none { File(it).exists() } && paths.all { File(it).isFile })
     }
 
     @Test

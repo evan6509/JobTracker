@@ -40,7 +40,7 @@ The app sends the password in an `X-Upload-Key` header with `GET /api/estimates`
 
 ## Client updates
 
-With the same server set up in **Settings → Website**, each job has a **Client updates** card. **Post today's update** sends the percent done, notes, and up to 10 photos; posting again the same day replaces that day's update. Updates are saved on the phone first, and **Retry upload** sends any that failed.
+With the same server set up in **Settings → Website**, each job has a **Client updates** card. **New update** sends the percent done, notes, and up to 25 photos and videos, new or already saved in the job. Every update stays on the client's page, even several from one day; **Edit** corrects one and **Delete** removes it. Updates are saved on the phone first, and **Retry upload** sends any that failed.
 
 **Send client link** shares a private web page for that job. Clients need no login, so anyone with the link can open it. The page shows the job's name and the updates you post, and never prices, materials, or other job details. **Turn off client link** closes the page, and sending the link again reopens it. Deleting a job from the Recycle bin closes its page too.
 

@@ -112,6 +112,9 @@ class MainActivity : ComponentActivity() {
         var changingLink by remember { mutableStateOf(false) }
         var linkOffJobId by remember { mutableStateOf<String?>(null) }
         val serverReady = isServerUrl(serverUrl) && serverKey.isNotBlank()
+        var deleteUpdateKey by remember { mutableStateOf<String?>(null) }
+        // The new update's id, or which saved one is being corrected.
+        var progressKey by rememberSaveable { mutableStateOf("") }
         var progressDate by rememberSaveable { mutableStateOf("") }
         var progressNotes by rememberSaveable { mutableStateOf("") }
         var progressPercent by rememberSaveable { mutableIntStateOf(0) }
@@ -334,13 +337,17 @@ class MainActivity : ComponentActivity() {
         }
         fun uploadPending(job: Job) {
             if (uploadingJobId.isNotBlank()) return
-            val pending = progress.logs(job.id).filter { !it.uploaded }.sortedBy { it.date }
-            if (pending.isEmpty()) return
+            fun next() = progress.logs(job.id).lastOrNull { !it.uploaded }
+            if (next() == null) return
             uploadingJobId = job.id
             scope.launch {
                 try {
-                    for (log in pending) {
-                        uploadProgressLog(serverUrl, serverKey, progress.token(job.id), job.label, log)
+                    // Asks again each time, so an update posted while another is sending goes too.
+                    while (true) {
+                        var log = next() ?: break
+                        val token = progress.token(job.id)
+                        if (log.id.isBlank()) log = progress.setId(job.id, log, findUpdateId(serverUrl, serverKey, token, log) ?: newUpdateId())
+                        uploadProgressLog(serverUrl, serverKey, token, job.label, log)
                         progress.markUploaded(job.id, log)
                         progressRevision++
                     }
@@ -356,15 +363,18 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
-        fun openProgress(job: Job) {
-            val logs = progress.logs(job.id)
-            progressDate = todayDate()
-            val today = logs.firstOrNull { it.date == progressDate }
-            progressNotes = today?.notes.orEmpty()
-            progressPercent = today?.percent ?: logs.firstOrNull()?.percent ?: 0
-            setProgressPhotos(today?.photos.orEmpty())
+        /** Opens a blank new update, or [edit] to correct one. */
+        fun openProgress(job: Job, edit: ProgressLog? = null) {
+            progressKey = edit?.key ?: newUpdateId()
+            // A corrected update keeps its own day.
+            progressDate = edit?.date ?: todayDate()
+            progressNotes = edit?.notes.orEmpty()
+            progressPercent = edit?.percent ?: progress.logs(job.id).firstOrNull()?.percent ?: 0
+            setProgressPhotos(edit?.photos.orEmpty())
             screen = "progress"
         }
+        /** Which update is being written, so a slow photo or video never lands in another one. Blank on other screens. */
+        fun openUpdate() = if (screen == "progress") "$selectedId/$progressKey" else ""
         fun savedProgressPhotos() = progress.logs(selectedId).flatMap { it.photos }.toSet()
         fun discardProgressDraft() {
             val kept = savedProgressPhotos()
@@ -372,8 +382,10 @@ class MainActivity : ComponentActivity() {
             setProgressPhotos(emptyList())
         }
         fun postProgress(job: Job) {
+            if (screen != "progress") return
             try {
-                progress.save(job.id, ProgressLog(progressDate, progressNotes.trim(), progressPercent, currentProgressPhotos()))
+                val saved = progress.logs(job.id).firstOrNull { it.key == progressKey } ?: ProgressLog(progressDate, "", 0, emptyList(), id = progressKey)
+                progress.save(job.id, saved.copy(notes = progressNotes.trim(), percent = progressPercent, photos = currentProgressPhotos(), uploaded = false))
                     .forEach { File(it).delete() }
             } catch (_: Exception) {
                 message = "Couldn't save the update. Try again."
@@ -383,6 +395,26 @@ class MainActivity : ComponentActivity() {
             progressRevision++
             screen = "detail"
             uploadPending(job)
+        }
+        fun deleteProgress(job: Job, log: ProgressLog) {
+            if (uploadingJobId.isNotBlank()) { message = "An update is still being sent. Try again in a moment."; return }
+            uploadingJobId = job.id
+            scope.launch {
+                try {
+                    // Without a server, an unsent update is only on this phone.
+                    if (serverReady || log.uploaded) deleteUpdate(serverUrl, serverKey, progress.token(job.id), log)
+                    progress.remove(job.id, log.key)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: ProgressUploadException) {
+                    message = "${e.message} The update hasn't been deleted."
+                } catch (_: Exception) {
+                    message = "Couldn't reach the server, so the update hasn't been deleted. Try again when you're online."
+                } finally {
+                    uploadingJobId = ""
+                    progressRevision++
+                }
+            }
         }
         fun loadRequests() {
             if (requestsLoading) return
@@ -598,31 +630,33 @@ class MainActivity : ComponentActivity() {
             }
         }
         val photosDir = File(filesDir, "photos")
-        fun updateRoom() = (UPDATE_MEDIA_MAX - currentProgressPhotos().size - (VideoImports.saving[VideoImports.updateKey(selectedId)] ?: 0)).coerceAtLeast(0)
+        fun updateRoom() = (UPDATE_MEDIA_MAX - currentProgressPhotos().size - (VideoImports.saving[VideoImports.updateKey(openUpdate())] ?: 0)).coerceAtLeast(0)
+        fun addToUpdate(update: String, paths: List<String>) {
+            if (update == openUpdate()) setProgressPhotos(currentProgressPhotos() + paths) else paths.forEach { File(it).delete() }
+        }
         fun useSavedInUpdate(picked: List<String>) {
+            val update = openUpdate()
             val (clips, paths) = picked.take(updateRoom()).partition(::isVideo)
-            clips.forEach { VideoImports.add(this, selectedId, Uri.fromFile(File(it)), forUpdate = true, name = updateCopyName(it)) }
+            clips.forEach { VideoImports.add(this, update, Uri.fromFile(File(it)), forUpdate = true, name = updateCopyName(it)) }
             if (paths.isNotEmpty()) scope.launch {
                 val added = withContext(Dispatchers.IO) { paths.mapNotNull(progress::copyFromJob) }
-                if (screen == "progress") setProgressPhotos(currentProgressPhotos() + added) else added.forEach { File(it).delete() }
+                addToUpdate(update, added)
                 if (added.size != paths.size) message = "Some photos could not be added."
             }
         }
         LaunchedEffect(VideoImports.readyForUpdate) {
             // A video finished after leaving the update has nowhere to go.
-            VideoImports.takeReadyForUpdate().forEach { (jobId, path) ->
-                if (screen == "progress" && jobId == selectedId && currentProgressPhotos().size < UPDATE_MEDIA_MAX) setProgressPhotos(currentProgressPhotos() + path)
-                else File(path).delete()
-            }
+            VideoImports.takeReadyForUpdate().forEach { (update, path) -> addToUpdate(if (currentProgressPhotos().size < UPDATE_MEDIA_MAX) update else "full", listOf(path)) }
         }
         val progressPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()) { uris ->
             if (uris.isEmpty()) return@rememberLauncherForActivityResult
+            val update = openUpdate()
             scope.launch {
                 val wanted = uris.take(updateRoom())
                 val added = withContext(Dispatchers.IO) {
                     wanted.mapNotNull { uri -> copyPhoto(this@MainActivity, uri)?.let { progress.adopt(it, photosDir) } }
                 }
-                if (screen == "progress") setProgressPhotos(currentProgressPhotos() + added) else added.forEach { File(it).delete() }
+                addToUpdate(update, added)
                 if (added.size != uris.size) message = if (wanted.size < uris.size) "Up to $UPDATE_MEDIA_MAX photos and videos fit in one update." else "Some photos could not be added."
             }
         }
@@ -916,16 +950,17 @@ class MainActivity : ComponentActivity() {
                         val logs = remember(job.id, progressRevision) { progress.logs(job.id) }
                         val linkOn = remember(job.id, progressRevision) { progress.linkOn(job.id) }
                         if (serverReady || logs.isNotEmpty()) ProgressSection(logs, uploadingJobId == job.id, linkOn, changingLink,
-                            onPost = { openProgress(job) }, onRetry = { uploadPending(job) }, onPhoto = { if (isVideo(it)) playVideo(it) else photoPath = it },
+                            onPost = { openProgress(job) }, onEdit = { openProgress(job, it) }, onDelete = { deleteUpdateKey = it.key },
+                            onRetry = { uploadPending(job) }, onPhoto = { if (isVideo(it)) playVideo(it) else photoPath = it },
                             onSendLink = { changeClientLink(job, true) }, onLinkOff = { linkOffJobId = job.id })
                         JobToolsSection(tools, job)
                     }
                 }
                 "progress" -> jobs.firstOrNull { it.id == selectedId }?.let { job ->
-                    ProgressPostScreen(job, progressDate, progressNotes, progressPercent, progressPhotos, job.photos + videosOf(job.id),
-                        VideoImports.saving[VideoImports.updateKey(job.id)] ?: 0, area, onUseSaved = { useSavedInUpdate(it) },
-                        onPickVideos = { recordJobId = job.id; videoForUpdate = true; videoPicker.launch("video/*") },
-                        onRecordVideo = { recordVideo(job.id, forUpdate = true) },
+                    ProgressPostScreen(job, progress.logs(job.id).any { it.key == progressKey }, progressDate, progressNotes, progressPercent, progressPhotos, job.photos + videosOf(job.id),
+                        VideoImports.saving[VideoImports.updateKey(openUpdate())] ?: 0, area, onUseSaved = { useSavedInUpdate(it) },
+                        onPickVideos = { recordJobId = openUpdate(); videoForUpdate = true; videoPicker.launch("video/*") },
+                        onRecordVideo = { recordVideo(openUpdate(), forUpdate = true) },
                         onNotes = { progressNotes = it }, onPercent = { progressPercent = it },
                         onPickPhotos = { progressPicker.launch("image/*") },
                         onTakePhoto = { progressCamera.launch(Intent(this@MainActivity, PhotoCaptureActivity::class.java)) },
@@ -1046,6 +1081,14 @@ class MainActivity : ComponentActivity() {
                 jobs.firstOrNull { it.id == id }?.let { changeClientLink(it, false) }
             }) { Text("Turn off", color = MaterialTheme.colorScheme.error) } },
             dismissButton = { TextButton(onClick = { linkOffJobId = null }) { Text("Keep it on") } }) }
+        deleteUpdateKey?.let { key -> AlertDialog(onDismissRequest = { deleteUpdateKey = null },
+            title = { Text("Are you sure?") },
+            text = { Text("This update, with its photos and videos, is deleted from this phone and your client's page. This can't be undone. Photos saved in the job stay.") },
+            confirmButton = { TextButton(onClick = {
+                deleteUpdateKey = null
+                jobs.firstOrNull { it.id == selectedId }?.let { job -> progress.logs(job.id).firstOrNull { it.key == key }?.let { deleteProgress(job, it) } }
+            }) { Text("Delete", color = MaterialTheme.colorScheme.error) } },
+            dismissButton = { TextButton(onClick = { deleteUpdateKey = null }) { Text("Keep it") } }) }
         deleteRequest?.let { request -> AlertDialog(onDismissRequest = { deleteRequest = null },
             title = { Text("Delete ${request.name}'s request?") },
             text = { Text("This removes it from the server for every phone and can't be undone. Jobs you made from it stay.") },

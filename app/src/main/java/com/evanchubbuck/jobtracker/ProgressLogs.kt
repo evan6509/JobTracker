@@ -14,19 +14,37 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.security.SecureRandom
 import java.util.UUID
-import java.util.zip.CRC32
 
 /** Photos and videos in one update. The server has the same limit. */
 internal const val UPDATE_MEDIA_MAX = 25
 internal const val UPDATE_VIDEO_BYTES = 25L * 1024 * 1024
 
-/** One contractor update per job per day; posting again the same day replaces it. */
+/** One update for the client. A job can have several on the same day. */
 internal data class ProgressLog(
     val date: String, val notes: String, val percent: Int,
     /** Photos, and videos ending in .mp4. */
     val photos: List<String>,
-    val postedAt: Long = System.currentTimeMillis(), val uploaded: Boolean = false
-)
+    val postedAt: Long = System.currentTimeMillis(), val uploaded: Boolean = false,
+    /** The server's id for this update. Blank for ones saved when there was one per day, until they're matched up. */
+    val id: String = "",
+    /** Each file's name on the server, by its path here. Made up once and saved, so a retry replaces the file instead of adding a copy. */
+    val names: Map<String, String> = emptyMap()
+) {
+    /** Tells a job's saved updates apart. */
+    val key get() = id.ifBlank { date }
+
+    fun withNames() = copy(names = photos.withIndex().associate { (index, path) ->
+        path to (names[path] ?: "$date-$index-${UUID.randomUUID().toString().take(8)}.${if (isVideo(path)) "mp4" else "jpg"}")
+    })
+}
+
+/** Made once per update and saved before the first try, so sending it again never adds a second copy. */
+internal fun newUpdateId() = randomId()
+
+private fun randomId(): String = ByteArray(16).also(SecureRandom()::nextBytes)
+    .let { Base64.encodeToString(it, Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP) }
+
+private val newestFirst = compareByDescending<ProgressLog> { it.date }.thenByDescending { it.postedAt }
 
 /** Logs and share links live apart from jobs, so phone sync, QR codes and PDFs are unchanged. */
 internal class ProgressStore(context: Context) {
@@ -36,19 +54,32 @@ internal class ProgressStore(context: Context) {
     fun logs(jobId: String): List<ProgressLog> = synchronized(lock) {
         runCatching { JSONArray(prefs.getString("logs_$jobId", "[]")) }.getOrDefault(JSONArray()).let { array ->
             (0 until array.length()).mapNotNull { array.optJSONObject(it)?.toLog() }
-        }.sortedByDescending { it.date }
+        }.sortedWith(newestFirst)
     }
 
-    /** Saves [log], replacing that day's entry, and returns photos no longer used so the caller can delete them. */
+    /** Adds [log], or corrects the saved one with the same key, and returns photos no longer used so the caller can delete them. */
     fun save(jobId: String, log: ProgressLog): List<String> = synchronized(lock) {
-        val old = logs(jobId)
-        val replaced = old.firstOrNull { it.date == log.date }?.photos.orEmpty() - log.photos.toSet()
-        write(jobId, old.filterNot { it.date == log.date } + log)
-        replaced
+        val (same, others) = logs(jobId).partition { it.key == log.key }
+        val kept = others + log.withNames()
+        write(jobId, kept)
+        same.flatMap { it.photos } - kept.flatMap { it.photos }.toSet()
+    }
+
+    /** Remembers which update on the server an older saved one is. */
+    fun setId(jobId: String, log: ProgressLog, id: String): ProgressLog = synchronized(lock) {
+        val matched = log.copy(id = id).withNames()
+        write(jobId, logs(jobId).map { if (it == log) matched else it })
+        matched
+    }
+
+    fun remove(jobId: String, key: String) = synchronized(lock) {
+        val (gone, kept) = logs(jobId).partition { it.key == key }
+        write(jobId, kept)
+        (gone.flatMap { it.photos } - kept.flatMap { it.photos }.toSet()).forEach { File(it).delete() }
     }
 
     fun markUploaded(jobId: String, log: ProgressLog) = synchronized(lock) {
-        // Only the exact version that was sent; a newer edit of the same day stays pending.
+        // Only the exact version that was sent; a newer edit of the same update stays pending.
         write(jobId, logs(jobId).map { if (it == log) it.copy(uploaded = true) else it })
     }
 
@@ -80,9 +111,7 @@ internal class ProgressStore(context: Context) {
 
     /** The job's permanent client link id: 128 random bits, created once. */
     fun token(jobId: String): String = synchronized(lock) {
-        prefs.getString("token_$jobId", null) ?: ByteArray(16).also(SecureRandom()::nextBytes)
-            .let { Base64.encodeToString(it, Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP) }
-            .also { prefs.edit().putString("token_$jobId", it).commit() }
+        prefs.getString("token_$jobId", null) ?: randomId().also { prefs.edit().putString("token_$jobId", it).commit() }
     }
 
     fun linkOn(jobId: String): Boolean = prefs.getBoolean("link_$jobId", false)
@@ -94,7 +123,7 @@ internal class ProgressStore(context: Context) {
     }
 
     private fun write(jobId: String, logs: List<ProgressLog>) {
-        val array = JSONArray().apply { logs.sortedByDescending { it.date }.forEach { put(it.toJson()) } }
+        val array = JSONArray().apply { logs.sortedWith(newestFirst).forEach { put(it.toJson()) } }
         check(prefs.edit().putString("logs_$jobId", array.toString()).commit()) { "Could not save the progress log." }
     }
 
@@ -112,33 +141,18 @@ internal fun alreadyInUpdate(saved: String, media: List<String>) =
     media.any { File(it).name.startsWith(File(saved).nameWithoutExtension + COPY_MARK) }
 
 private fun ProgressLog.toJson() = JSONObject().put("date", date).put("notes", notes).put("percent", percent)
-    .put("photos", JSONArray(photos)).put("postedAt", postedAt).put("uploaded", uploaded)
+    .put("photos", JSONArray(photos)).put("postedAt", postedAt).put("uploaded", uploaded).put("id", id).put("names", JSONObject(names))
 
 private fun JSONObject.toLog(): ProgressLog? {
     val date = optString("date").takeIf { it.matches(Regex("""\d{4}-\d{2}-\d{2}""")) } ?: return null
     val photos = optJSONArray("photos") ?: JSONArray()
     return ProgressLog(date, optString("notes"), optInt("percent").coerceIn(0, 100),
         (0 until photos.length()).map { photos.optString(it) }.filter { it.isNotBlank() },
-        optLong("postedAt"), optBoolean("uploaded"))
+        optLong("postedAt"), optBoolean("uploaded"), optString("id"),
+        optJSONObject("names")?.let { names -> names.keys().asSequence().associateWith(names::getString) }.orEmpty())
 }
 
-internal class ProgressUploadException(message: String) : Exception(message)
-
-/** The same photo always gets the same name, so a retry replaces it on the server instead of adding a copy. */
-internal fun progressPhotoName(date: String, index: Int, jpeg: ByteArray): String =
-    mediaName(date, index, CRC32().apply { update(jpeg) }, "jpg")
-
-private fun mediaName(date: String, index: Int, crc: CRC32, type: String) =
-    "$date-$index-${crc.value.toString(16).padStart(8, '0')}.$type"
-
-private fun progressVideoName(date: String, index: Int, video: File): String {
-    val crc = CRC32()
-    video.inputStream().use { input ->
-        val buffer = ByteArray(64 * 1024)
-        while (true) { val read = input.read(buffer); if (read < 0) break; crc.update(buffer, 0, read) }
-    }
-    return mediaName(date, index, crc, "mp4")
-}
+internal class ProgressUploadException(message: String, val code: Int = 0) : Exception(message)
 
 /** Sends one log to the progress server: each photo and video first, at phone-screen size, then the log that names them. */
 internal suspend fun uploadProgressLog(serverUrl: String, serverKey: String, token: String, jobTitle: String, log: ProgressLog) =
@@ -147,27 +161,51 @@ internal suspend fun uploadProgressLog(serverUrl: String, serverKey: String, tok
         if (!isServerUrl(base)) throw ProgressUploadException("Set the server address in Settings.")
         if (serverKey.isBlank()) throw ProgressUploadException("Set the server password in Settings.")
         val photos = JSONArray()
-        log.photos.forEachIndexed { index, path ->
+        log.photos.forEach { path ->
+            val name = log.names.getValue(path)
             if (isVideo(path)) {
                 val video = File(path).takeIf { it.isFile } ?: throw ProgressUploadException("A video in this update is missing.")
-                val name = progressVideoName(log.date, index, video)
                 sendProgress("$base/api/jobs/$token/photos/$name", "PUT", "video/mp4", serverKey, video.length()) { out ->
                     video.inputStream().use { it.copyTo(out) }
                 }
                 photos.put(name)
-                return@forEachIndexed
+                return@forEach
             }
             val bitmap = sampledBitmap(path) ?: throw ProgressUploadException("A photo in this log is missing.")
             val bytes = ByteArrayOutputStream().also { bitmap.compress(Bitmap.CompressFormat.JPEG, 80, it) }.toByteArray()
-            val name = progressPhotoName(log.date, index, bytes)
             sendProgress("$base/api/jobs/$token/photos/$name", "PUT", "image/jpeg", serverKey, bytes)
             photos.put(name)
         }
         val body = JSONObject().put("jobTitle", jobTitle)
-            .put("log", JSONObject().put("date", log.date).put("percent", log.percent).put("notes", log.notes).put("photos", photos))
+            .put("log", JSONObject().put("id", log.id).put("date", log.date).put("percent", log.percent).put("notes", log.notes).put("photos", photos)
+                .apply { if (log.postedAt > 0) put("at", log.postedAt) })
             .toString().toByteArray(Charsets.UTF_8)
         sendProgress("$base/api/jobs/$token/logs", "POST", "application/json", serverKey, body)
     }
+
+/** Finds which update on the server an older saved one is. Null if the server doesn't have it. */
+internal suspend fun findUpdateId(serverUrl: String, serverKey: String, token: String, log: ProgressLog): String? = withContext(Dispatchers.IO) {
+    val base = serverUrl.trim().trimEnd('/')
+    if (!isServerUrl(base) || serverKey.isBlank()) throw ProgressUploadException("Add your server address and password in Settings first.")
+    val reply = try { sendProgress("$base/api/jobs/$token", "GET", null, serverKey, 0) {} } catch (e: ProgressUploadException) {
+        if (e.code == 404) return@withContext null else throw e
+    }
+    val updates = JSONObject(reply).optJSONArray("updates") ?: throw ProgressUploadException("The server needs its latest version first.")
+    matchingUpdateId(updates, log)
+}
+
+/** [updates] come newest first. Ones from before updates had ids start with "d-" on the server. */
+internal fun matchingUpdateId(updates: JSONArray, log: ProgressLog): String? {
+    val sameDay = (0 until updates.length()).map(updates::getJSONObject).filter { it.getString("date") == log.date && it.getString("id").startsWith("d-") }
+    return (sameDay.firstOrNull { it.getInt("percent") == log.percent && it.getString("notes") == log.notes } ?: sameDay.firstOrNull())?.getString("id")
+}
+
+/** Takes one update off the client page for good. It's fine if the server never had it. */
+internal suspend fun deleteUpdate(serverUrl: String, serverKey: String, token: String, log: ProgressLog) {
+    val id = log.id.ifBlank { findUpdateId(serverUrl, serverKey, token, log) ?: return }
+    if (!isServerUrl(serverUrl) || serverKey.isBlank()) throw ProgressUploadException("Add your server address and password in Settings first.")
+    withContext(Dispatchers.IO) { sendProgress("${serverUrl.trim().trimEnd('/')}/api/jobs/$token/logs/$id", "DELETE", null, serverKey, 0) {} }
+}
 
 /** Turns a job's client page on or off and returns the page's address. */
 internal suspend fun setClientLink(serverUrl: String, serverKey: String, token: String, jobTitle: String, on: Boolean): String =
@@ -180,24 +218,26 @@ internal suspend fun setClientLink(serverUrl: String, serverKey: String, token: 
 private fun sendProgress(url: String, method: String, type: String, serverKey: String, body: ByteArray): String =
     sendProgress(url, method, type, serverKey, body.size.toLong()) { it.write(body) }
 
-private fun sendProgress(url: String, method: String, type: String, serverKey: String, size: Long, write: (OutputStream) -> Unit): String {
+private fun sendProgress(url: String, method: String, type: String?, serverKey: String, size: Long, write: (OutputStream) -> Unit): String {
     val connection = (URL(url).openConnection() as HttpURLConnection).apply {
         requestMethod = method
-        doOutput = true
         connectTimeout = 15_000
         readTimeout = 60_000
-        setFixedLengthStreamingMode(size)
-        setRequestProperty("Content-Type", type)
+        if (type != null) {
+            doOutput = true
+            setFixedLengthStreamingMode(size)
+            setRequestProperty("Content-Type", type)
+        }
         setRequestProperty("X-Upload-Key", serverKey.trim())
     }
     try {
-        connection.outputStream.use(write)
+        if (type != null) connection.outputStream.use(write)
         return when (val code = connection.responseCode) {
             200 -> connection.inputStream.bufferedReader().use { it.readText() }
             401 -> throw ProgressUploadException("The server rejected the password. Check it in Settings.")
             413 -> throw ProgressUploadException("A photo or video in this update is too big for the server. Remove it or use a shorter video.")
             507 -> throw ProgressUploadException("The server is full, so this update wasn't sent. It's still saved on this phone. Delete an old job on your requests page to make room, then try again.")
-            else -> throw ProgressUploadException("The server couldn't do that (error $code).")
+            else -> throw ProgressUploadException("The server couldn't do that (error $code).", code)
         }
     } finally { connection.disconnect() }
 }

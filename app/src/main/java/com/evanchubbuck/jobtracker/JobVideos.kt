@@ -95,13 +95,13 @@ internal class VideoStore(context: Context) {
 
 /** Shrinks new videos one at a time. It outlives the screen, so turning the phone doesn't stop it. */
 internal object VideoImports {
-    /** Finished videos waiting to join the client update being written, with the job each is for. */
+    /** Finished videos waiting to join the client update being written, with the update each is for. */
     var readyForUpdate by mutableStateOf(emptyList<Pair<String, String>>())
         private set
 
     fun takeReadyForUpdate() = readyForUpdate.also { readyForUpdate = emptyList() }
 
-    fun updateKey(jobId: String) = "update:$jobId"
+    fun updateKey(update: String) = "update:$update"
 
     private val scope = MainScope()
     private val queue = kotlinx.coroutines.sync.Mutex()
@@ -119,7 +119,7 @@ internal object VideoImports {
         if (saving.isEmpty()) workFolder(context).listFiles()?.filter { it.lastModified() < yesterday }?.forEach { it.delete() }
     }
 
-    /** Saves to the job, or with [forUpdate] only to the client update being written. */
+    /** Saves to the job, or with [forUpdate] only to the client update that [jobId] then names. */
     fun add(context: Context, jobId: String, source: Uri, recording: File? = null, forUpdate: Boolean = false,
         name: String = "${UUID.randomUUID()}.mp4", convert: suspend (Context, Uri, File) -> Unit = if (forUpdate) ::shrinkForClients else ::shrinkVideo) {
         val app = context.applicationContext
