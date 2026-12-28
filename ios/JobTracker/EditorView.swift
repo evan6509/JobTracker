@@ -9,6 +9,8 @@ struct EditorView: View {
     let target: EditorTarget
     @State private var section: Int
     @State private var problem: String?
+    @State private var decided = false
+    @State private var keepPrivate = false
     @State private var askingAbout: Next?
     @State private var acceptedStart: String?
     @State private var clearedEnd = false
@@ -17,6 +19,8 @@ struct EditorView: View {
     @State private var photo: URL?
 
     private enum Next { case section(Int), finish }
+    private static let fields: [SyncField] = [.clients, .site, .schedule, .work, .inventory, .workers, .photos]
+    @State private var warning: String?
 
     static let sections = ["Clients", "Job site", "Schedule", "Work details", "Materials", "Contractors", "Photos & videos", "Review"]
     private static let hints = [
@@ -85,6 +89,11 @@ struct EditorView: View {
             }
             Button("Go back", role: .cancel) {}
         } message: { _ in Text("\(job.scheduleSummary) is in the past. Use this start anyway?") }
+        .alert("Share with company?", isPresented: present($warning), presenting: warning) { _ in
+            Button("Share with company") { (decided, keepPrivate) = (true, false); finish() }
+            Button("Only on this phone") { (decided, keepPrivate) = (true, true); finish() }
+            Button("Cancel", role: .cancel) {}
+        } message: { Text($0) }
         .onChange(of: picked) { _, items in
             guard !items.isEmpty else { return }
             picked = []
@@ -120,7 +129,7 @@ struct EditorView: View {
 
     private func allowed(from old: Int, to new: Int) -> Bool {
         guard new > old else { return true }
-        if old == 0 && job.clients.allSatisfy({ $0.name.isBlank }) {
+        if old == 0 && store.data.canEdit(id, .clients) && job.clients.allSatisfy({ $0.name.isBlank }) {
             problem = "Enter at least one client name."
             return false
         }
@@ -136,7 +145,8 @@ struct EditorView: View {
 
     private func finish() {
         hideKeyboard()
-        if let found = job.problem {
+        // Hidden or view-only parts aren't this phone's to fix.
+        if let found = job.problem, found.section > 6 || store.data.canEdit(id, Self.fields[found.section]) {
             section = found.section
             // Moving to the section clears nothing, so the message is still there when it opens.
             problem = found.message
@@ -144,8 +154,13 @@ struct EditorView: View {
             askingAbout = .finish
         } else {
             if isDraft {
+                if store.data.company?.canEdit == true && !decided, let text = store.data.hiddenText([job]) { return warning = text }
+                let share = store.data.company?.canEdit == true && !keepPrivate
                 let suggest = !store.data.jobs.contains { $0.state == .active }
-                store.change { $0.finishDraft(id) }
+                store.change {
+                    $0.finishDraft(id)
+                    if share { $0.share([id]) }
+                }
                 store.open(id)
                 if suggest {
                     // The question can only appear once this screen has gone.
@@ -171,7 +186,9 @@ struct EditorView: View {
         return Form {
             Group {
                 if let problem, index == section { Section { Label(problem, systemImage: "exclamationmark.circle").foregroundStyle(.red) } }
-                switch index {
+                if index < 7 && !store.data.canEdit(id, Self.fields[index]) && !(index == 0 && store.data.canEdit(id, .name)) {
+                    Section { Text(store.data.shows(id, Self.fields[index]) ? "View only" : "Hidden by your boss").foregroundStyle(.secondary) }
+                } else { switch index {
                 case 0: clients(job)
                 case 1: Section { AddressField(address: job.address, isShown: section == 1) } footer: { Text(Self.hints[1]) }
                 case 2: schedule(job)
@@ -180,7 +197,7 @@ struct EditorView: View {
                 case 5: workers(job)
                 case 6: photos(job)
                 default: review
-                }
+                } }
             }
             .glassRows()
         }
@@ -189,7 +206,8 @@ struct EditorView: View {
     }
 
     @ViewBuilder private func clients(_ job: Binding<Job>) -> some View {
-        Section { TextField("Job title (optional)", text: job.title) } footer: { Text("Leave blank to use the first client's name. \(Self.hints[0])") }
+        if store.data.canEdit(id, .name) { Section { TextField("Job title (optional)", text: job.title) } footer: { Text("Leave blank to use the first client's name. \(Self.hints[0])") } }
+        if !store.data.canEdit(id, .clients) { Section("Clients") { Text("Hidden by your boss").foregroundStyle(.secondary) } } else {
         ForEach(job.clients) { $person in
             Section {
                 PersonFields(person: $person, isWorker: false)
@@ -197,6 +215,7 @@ struct EditorView: View {
             } header: { Text("Client") }
         }
         Button("Add another client", systemImage: "plus") { job.wrappedValue.clients.append(Person()) }
+        }
     }
 
     @ViewBuilder private func schedule(_ job: Binding<Job>) -> some View {
@@ -247,9 +266,9 @@ struct EditorView: View {
             Section {
                 TextField("Item name", text: $item.name)
                 LabeledContent("Quantity") { TextField("1", text: $item.quantity).multilineTextAlignment(.trailing) }
-                LabeledContent("Price") {
+                if !store.data.canEdit(id, .prices) { LabeledContent("Price", value: "Hidden by your boss") } else { LabeledContent("Price") {
                     TextField("Optional", text: Binding { item.priceText } set: { item.price = $0 }).keyboardType(.decimalPad).multilineTextAlignment(.trailing)
-                }
+                } }
                 TextField("Notes (optional)", text: $item.notes, axis: .vertical)
                 removeButton("Remove item") { job.wrappedValue.inventory.removeAll { $0.id == item.id } }
             } footer: {
@@ -310,6 +329,7 @@ struct EditorView: View {
 
     private func summary(_ index: Int) -> String {
         func or(_ text: String, _ empty: String) -> String { text.isBlank ? empty : text }
+        if index < 7 && !store.data.shows(id, Self.fields[index]) { return "Hidden by your boss" }
         switch index {
         case 0: return or(job.clients.map(\.name).filter { !$0.isBlank }.joined(separator: ", "), "Add at least one client")
         case 1: return or(job.address, "Address not set")

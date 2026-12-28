@@ -11,6 +11,7 @@ struct DetailView: View {
     @AppStorage("sharePDF") private var sharePDF = true
     let id: String
     @State private var completing = false
+    @State private var sharing = false
     @State private var showing: Sheet?
     @State private var photo: URL?
 
@@ -30,34 +31,38 @@ struct DetailView: View {
             Group {
                 Section {
                     VStack(alignment: .leading, spacing: 8) {
-                        StateBadge(state: job.state)
+                        if store.data.shows(id, .status) { StateBadge(state: job.state) }
                         Text(job.label).font(.title2.bold())
+                        CompanyBadge(id: id).font(.subheadline)
+                        if store.data.isCompany(id) && store.data.company?.canEdit == false { Label("View only", systemImage: "eye").font(.subheadline) }
                     }
-                    switch job.state {
+                    if !store.data.conflicts(id).isEmpty { NavigationLink("Choose what to keep") { SettleView(id: id) } }
+                    if store.data.company?.canEdit == true && !store.data.isCompany(id) { Button("Share with company", systemImage: "person.2") { sharing = true } }
+                    if store.data.canEdit(id, .status) { switch job.state {
                     case .planned: Button("Activate", systemImage: "play.fill") { store.activate(id) }
                     case .active: Button("Move to Planning", systemImage: "pause") { store.change { $0.setState(id, .planned) } }
                     case .completed: Button("Restore to Planning", systemImage: "arrow.uturn.backward") { store.change { $0.setState(id, .planned) } }
-                    }
-                    if job.state != .completed { Button("Mark completed", systemImage: "checkmark") { completing = true } }
+                    } }
+                    if job.state != .completed && store.data.canEdit(id, .status) { Button("Mark completed", systemImage: "checkmark") { completing = true } }
                 }
                 if server.password != nil || store.data.pages[id]?.logs.isEmpty == false { UpdatesSection(id: id, photo: $photo) }
                 JobToolsSection(job: job)
-                section("Clients", 0) {
+                section("Clients", 0, .clients) {
                     ForEach(job.clients.filter { !$0.isBlank }) { person in
                         Text(person.name)
                         if !person.phone.isBlank { CallLink(phone: person.phone) }
                     }
                 }
-                section("Job site", 1) {
+                section("Job site", 1, .site) {
                     text(job.address, "No address yet")
                     if !job.address.isBlank { NavigateLink(address: job.address) }
                 }
-                section("Schedule", 2) {
+                section("Schedule", 2, .schedule) {
                     Text(job.scheduleSummary)
                     if job.calendarRange != nil { Button("Add to calendar", systemImage: "calendar.badge.plus") { showing = .calendar } }
                 }
-                section("Work details", 3) { text(job.description, "No details yet") }
-                section("Materials", 4) {
+                section("Work details", 3, .work) { text(job.description, "No details yet") }
+                section("Materials", 4, .inventory) {
                     if job.inventory.isEmpty { Text("No items planned").foregroundStyle(.secondary) }
                     ForEach(job.inventory.filter { !$0.name.isBlank }) { item in
                         VStack(alignment: .leading, spacing: 2) {
@@ -65,9 +70,10 @@ struct DetailView: View {
                             if !item.notes.isBlank { Text(item.notes).font(.subheadline).foregroundStyle(.secondary) }
                         }
                     }
+                    if !store.data.shows(id, .prices) { LabeledContent("Prices", value: "Hidden by your boss") }
                     if job.hasPrices { LabeledContent("Total of entered prices", value: Price.money(job.total)).fontWeight(.semibold) }
                 }
-                section("External contractors", 5) {
+                section("External contractors", 5, .workers) {
                     if job.workers.isEmpty { Text("None added").foregroundStyle(.secondary) }
                     ForEach(job.workers) { worker in
                         VStack(alignment: .leading, spacing: 2) {
@@ -77,8 +83,12 @@ struct DetailView: View {
                         if !worker.phone.isBlank { CallLink(phone: worker.phone) }
                     }
                 }
-                section("Photos and videos", 6) {
-                    if job.photos.isEmpty { Text("No photos or videos yet").foregroundStyle(.secondary) } else { PhotoStrip(photos: job.photos, showing: $photo) }
+                section("Photos and videos", 6, .photos) {
+                    if job.photos.isEmpty { Text("No photos or videos yet").foregroundStyle(.secondary) } else { PhotoStrip(photos: job.photos, showing: $photo).id(store.photosArrived) }
+                    if store.data.isCompany(id) {
+                        if job.photos.contains(where: Rules.isVideo) { Text("Videos: Only on this phone").font(.subheadline).foregroundStyle(.secondary) }
+                        if job.photos.contains(where: { !Rules.isVideo($0) && !FileManager.default.fileExists(atPath: Store.url($0).path) }) { Text("Photo still uploading").font(.subheadline).foregroundStyle(.secondary) }
+                    }
                 }
             }
             .glassRows()
@@ -100,6 +110,10 @@ struct DetailView: View {
             case .calendar: CalendarEvent(job: job).ignoresSafeArea()
             }
         }
+        .alert("Share with company?", isPresented: $sharing) {
+            Button("Share with company") { store.change { $0.share([id]) } }
+            Button("Cancel", role: .cancel) {}
+        } message: { Text(store.data.hiddenText([job]) ?? "Boss phones will see it, and any phones they choose.") }
         .alert("Mark job completed?", isPresented: $completing) {
             Button("Complete") {
                 store.change { $0.setState(id, .completed) }
@@ -113,13 +127,13 @@ struct DetailView: View {
         Text(value.isBlank ? empty : value).foregroundStyle(value.isBlank ? .secondary : .primary).textSelection(.enabled)
     }
 
-    private func section(_ title: String, _ index: Int, @ViewBuilder content: () -> some View) -> some View {
-        Section { content() } header: {
+    private func section(_ title: String, _ index: Int, _ field: SyncField, @ViewBuilder content: () -> some View) -> some View {
+        Section { if store.data.shows(id, field) { content() } else { Text("Hidden by your boss").foregroundStyle(.secondary) } } header: {
             HStack {
                 Text(title)
                 Spacer()
-                Button("Edit") { store.editor = EditorTarget(id: id, section: index) }.font(.subheadline).textCase(nil)
-                    .accessibilityLabel("Edit \(title.lowercased())")
+                if store.data.canEdit(id, field) || (index == 0 && store.data.canEdit(id, .name)) { Button("Edit") { store.editor = EditorTarget(id: id, section: index) }.font(.subheadline).textCase(nil)
+                    .accessibilityLabel("Edit \(title.lowercased())") }
             }
         }
     }

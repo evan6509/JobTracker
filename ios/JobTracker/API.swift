@@ -10,20 +10,18 @@ struct APIError: LocalizedError {
 }
 
 enum Keychain {
-    private static let base: [CFString: Any] = [
-        kSecClass: kSecClassGenericPassword, kSecAttrService: "JobTracker", kSecAttrAccount: "server-password",
-    ]
+    private static func base(_ account: String) -> [CFString: Any] { [kSecClass: kSecClassGenericPassword, kSecAttrService: "JobTracker", kSecAttrAccount: account] }
 
-    static func load() -> String? {
+    static func load(_ account: String = "server-password") -> String? {
         var item: CFTypeRef?
-        let query = base.merging([kSecReturnData: true]) { $1 }
+        let query = base(account).merging([kSecReturnData: true]) { $1 }
         guard SecItemCopyMatching(query as CFDictionary, &item) == errSecSuccess, let data = item as? Data else { return nil }
         return String(data: data, encoding: .utf8)
     }
 
-    static func save(_ password: String) throws {
-        delete()
-        let item = base.merging([
+    static func save(_ password: String, _ account: String = "server-password") throws {
+        delete(account)
+        let item = base(account).merging([
             kSecValueData: Data(password.utf8), kSecAttrAccessible: kSecAttrAccessibleWhenUnlockedThisDeviceOnly,
         ]) { $1 }
         guard SecItemAdd(item as CFDictionary, nil) == errSecSuccess else {
@@ -31,11 +29,11 @@ enum Keychain {
         }
     }
 
-    static func delete() { SecItemDelete(base as CFDictionary) }
+    static func delete(_ account: String = "server-password") { SecItemDelete(base(account) as CFDictionary) }
 }
 
 /// Redirects would carry the password header to another address, so none are followed.
-private final class NoRedirects: NSObject, URLSessionTaskDelegate {
+final class NoRedirects: NSObject, URLSessionTaskDelegate {
     func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
                     newRequest request: URLRequest) async -> URLRequest? { nil }
 }

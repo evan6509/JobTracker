@@ -32,12 +32,16 @@ struct ShareQRView: View {
 
     private var code: UIImage? {
         guard let text = try? JobCode.make(job, prices: prices), text.utf8.count <= JobCode.maxBytes else { return nil }
-        let filter = CIFilter.qrCodeGenerator()
-        filter.message = Data(text.utf8)
-        filter.correctionLevel = "M"
-        guard let output = filter.outputImage, let image = CIContext().createCGImage(output, from: output.extent) else { return nil }
-        return UIImage(cgImage: image)
+        return qrImage(text)
     }
+}
+
+func qrImage(_ text: String) -> UIImage? {
+    let filter = CIFilter.qrCodeGenerator()
+    filter.message = Data(text.utf8)
+    filter.correctionLevel = "M"
+    guard let output = filter.outputImage, let image = CIContext().createCGImage(output, from: output.extent) else { return nil }
+    return UIImage(cgImage: image)
 }
 
 /// Scans another phone's code, then shows the job before anything is saved.
@@ -72,7 +76,8 @@ struct ScanView: View {
     }
 }
 
-private struct Scanner: UIViewControllerRepresentable {
+struct Scanner: UIViewControllerRepresentable {
+    static var isSupported: Bool { DataScannerViewController.isSupported }
     let onCode: (String) -> Void
 
     func makeUIViewController(context: Context) -> DataScannerViewController {

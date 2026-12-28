@@ -16,5 +16,5 @@ The server password is typed in the app's Settings and kept in the iPhone's Keyc
 From this folder, on a Mac:
 
 ```sh
-xcrun swiftc JobTracker/Logic.swift JobTracker/Model.swift JobTracker/Tools.swift check.swift -parse-as-library -o /tmp/jobtracker-check && /tmp/jobtracker-check
+xcrun swiftc JobTracker/Logic.swift JobTracker/Model.swift JobTracker/Tools.swift JobTracker/Company.swift check.swift -parse-as-library -o /tmp/jobtracker-check && /tmp/jobtracker-check
 ```

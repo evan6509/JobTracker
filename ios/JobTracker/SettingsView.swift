@@ -17,6 +17,7 @@ struct SettingsView: View {
                         TextField("Company name", text: $company)
                     } header: { Text("Company") } footer: { Text("Shown on exported PDFs.") }
                     WebsiteSection()
+                    CompanySection()
                     Section("Appearance") {
                         LookPicker()
                     }
@@ -43,7 +44,7 @@ struct SettingsView: View {
                     store.clearAll()
                 }
             } message: {
-                Text("This erases all jobs, drafts, deleted jobs, photos, videos, prices, tools, settings and the saved password on this iPhone, and can't be undone. Client pages stay online, so turn off their links first if you don't want them.")
+                Text("This erases all jobs, drafts, deleted jobs, photos, videos, prices, tools, settings and the saved password on this iPhone, and can't be undone. Client pages stay online, so turn off their links first if you don't want them." + (store.data.company == nil ? "" : " Company jobs stay on the other phones. Leave the company first, so this phone isn't left on the list."))
             }
         }
     }

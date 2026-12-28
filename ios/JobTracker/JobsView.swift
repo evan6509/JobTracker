@@ -10,6 +10,9 @@ struct JobsView: View {
         NavigationStack(path: $store.path) {
             List {
                 Group {
+                    if !store.data.jobsToSettle.isEmpty {
+                        Section("Changed on two phones") { ForEach(store.data.jobsToSettle) { job in NavigationLink("Choose what to keep: \(job.label)") { SettleView(id: job.id) } } }
+                    }
                     if !store.data.drafts.isEmpty {
                         Section("Drafts (\(store.data.drafts.count) of \(AppData.maxDrafts))") {
                             ForEach(store.data.drafts) { draft in
@@ -34,7 +37,7 @@ struct JobsView: View {
                                             }.tint(.blue)
                                         }
                                     }
-                                    .swipeActions(allowsFullSwipe: skipConfirm) { deleteActions(job) }
+                                    .swipeActions(allowsFullSwipe: skipConfirm && !store.data.isCompany(job.id)) { if store.data.canDelete(job.id) { deleteActions(job) } }
                             }
                             .onMove { from, to in
                                 var ids = jobs.map(\.id)
@@ -67,14 +70,15 @@ struct JobsView: View {
             .sheet(isPresented: $scanning) { ScanView() }
             .alert("Delete \(deleting?.label ?? "job")?", isPresented: present($deleting), presenting: deleting) { job in
                 Button("Delete", role: .destructive) { store.change { $0.recycle(job.id) } }
-            } message: { job in Text("It moves to Recently Deleted in Settings with its materials, prices, photos and videos. You can restore it later." + store.data.toolsLeft(at: job.id)) }
+            } message: { job in Text(shared(job.id) ? "This deletes it on every company phone. You can restore it from Company phones in Settings." + store.data.toolsLeft(at: job.id) : "It moves to Recently Deleted in Settings with its materials, prices, photos and videos. You can restore it later." + store.data.toolsLeft(at: job.id)) }
         }
     }
 
     private var jobs: [Job] { store.data.open }
+    private func shared(_ id: String) -> Bool { store.data.company?.jobs[id]?.saved.isEmpty == false }
 
     @ViewBuilder private func deleteActions(_ job: Job) -> some View {
-        if skipConfirm {
+        if skipConfirm && !store.data.isCompany(job.id) {
             Button("Delete now", systemImage: "trash", role: .destructive) { store.change { $0.recycle(job.id) } }
             Button("Delete…", systemImage: "questionmark") { deleting = job }.tint(.orange)
         } else {
@@ -84,15 +88,17 @@ struct JobsView: View {
 }
 
 struct JobRow: View {
+    @EnvironmentObject private var store: Store
     let job: Job
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            StateBadge(state: job.state)
+            if store.data.shows(job.id, .status) { StateBadge(state: job.state) }
             Text(job.label).font(.headline).foregroundStyle(Color.primary).lineLimit(2)
             if !job.address.isBlank { Label(job.address, systemImage: "mappin.and.ellipse").lineLimit(2) }
             if !job.startDate.isBlank { Label(job.scheduleSummary, systemImage: "calendar").lineLimit(2) }
             if job.address.isBlank && job.startDate.isBlank { Text("Add a site or date to get started") }
+            CompanyBadge(id: job.id)
             if !job.address.isBlank { NavigateLink(address: job.address).glassButton().controlSize(.small).foregroundStyle(.tint).padding(.top, 4) }
         }
         .font(.subheadline)

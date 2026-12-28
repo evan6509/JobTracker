@@ -332,6 +332,8 @@ struct AppData: Codable {
     var pagesToClose: [String] = []
     var stamps: [String: Stamps] = [:]
     var tools = ToolData()
+    var company: Company?
+    var notSent: [NotSent] = []
 
     init() {}
     init(from decoder: Decoder) throws {
@@ -344,12 +346,17 @@ struct AppData: Codable {
         pagesToClose = try c.decodeIfPresent([String].self, forKey: .pagesToClose) ?? []
         stamps = try c.decodeIfPresent([String: Stamps].self, forKey: .stamps) ?? [:]
         tools = try c.decodeIfPresent(ToolData.self, forKey: .tools) ?? ToolData()
+        company = try c.decodeIfPresent(Company.self, forKey: .company)
+        notSent = try c.decodeIfPresent([NotSent].self, forKey: .notSent) ?? []
     }
 
     var open: [Job] { jobs.filter { $0.state != .completed }.sorted { $0.priority < $1.priority } }
     var completed: [Job] { jobs.filter { $0.state == .completed }.sorted { $0.updatedAt > $1.updatedAt } }
     private var everyJob: [Job] { jobs + drafts + recycled.map(\.job) }
-    var usedPhotos: Set<String> { Set(everyJob.flatMap(\.photos) + pages.values.flatMap(\.logs).flatMap(\.photos) + tools.tools.map(\.photo).filter { !$0.isEmpty }) }
+    private var companyFiles: [String] {
+        (company?.kept.values.flatMap { $0 } ?? []) + (company?.hiddenPhotos.map(\.file) ?? []) + notSent.compactMap(\.copy).flatMap(\.photos)
+    }
+    var usedPhotos: Set<String> { Set(everyJob.flatMap(\.photos) + pages.values.flatMap(\.logs).flatMap(\.photos) + tools.tools.map(\.photo).filter { !$0.isEmpty } + companyFiles) }
 
     func find(_ id: String) -> Job? { (jobs + drafts).first { $0.id == id } }
 
@@ -358,12 +365,12 @@ struct AppData: Codable {
     }
     private var nextPriority: Int { (jobs.map(\.priority).max() ?? -1) + 1 }
 
-    /// Only one job is active at a time.
+    /// Only one private job is active at a time. Crews can work on several company jobs at once.
     mutating func setState(_ id: String, _ state: Job.State) {
         for i in jobs.indices {
             if jobs[i].id == id {
                 jobs[i].state = state
-            } else if state == .active && jobs[i].state == .active {
+            } else if state == .active && jobs[i].state == .active && !isCompany(id) && !isCompany(jobs[i].id) {
                 jobs[i].state = .planned
             }
         }
@@ -406,6 +413,8 @@ struct AppData: Codable {
     }
 
     mutating func recycle(_ id: String) {
+        if company?.jobs[id]?.saved.isEmpty == false { return deleteCompanyJob(id) }
+        company?.jobs[id] = nil
         if let i = jobs.firstIndex(where: { $0.id == id }) {
             recycled.append(RecycledJob(job: jobs.remove(at: i), draft: false))
         } else if let i = drafts.firstIndex(where: { $0.id == id }) {

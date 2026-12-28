@@ -48,10 +48,15 @@ final class Store: ObservableObject {
     @Published var moved: MovedTools?
     /// A sheet is showing messages itself, so the main screen shouldn't.
     @Published var sheetOpen = false
+    /// Goes up with every change made on this phone, so company changes can be sent.
+    @Published private(set) var edits = 0
+    /// Goes up when a company photo arrives.
+    @Published private(set) var photosArrived = 0
 
     private nonisolated static let folder = URL.applicationSupportDirectory
     private static let file = folder.appending(path: "jobs.json")
     private nonisolated static let photos = folder.appending(path: "photos")
+    private nonisolated static let backups = folder.appending(path: "backups")
 
     init() { load() }
 
@@ -68,6 +73,7 @@ final class Store: ObservableObject {
         var next = data
         let result = edit(&next)
         guard !unreadable else { return result }
+        edits += 1
         next.recordChanges(since: data)
         data = next
         do {
@@ -75,6 +81,32 @@ final class Store: ObservableObject {
             try JSONEncoder().encode(next).write(to: Self.file, options: .atomic)
         } catch { message = "Your last change couldn't be saved. Check that your iPhone has free space." }
         return result
+    }
+
+    // MARK: Company
+
+    /// For what the server sent, which can leave photos nothing uses anymore.
+    func companyChange(_ edit: (inout AppData) -> Void) {
+        let photos = data.usedPhotos
+        change(edit)
+        discard(photos)
+    }
+
+    var editingCompanyJob: Bool { editor.map { data.isCompany($0.id) } ?? false }
+
+    func saveCompanyPhoto(_ jpeg: Data, _ name: String) throws {
+        try FileManager.default.createDirectory(at: Self.photos, withIntermediateDirectories: true)
+        try Photo.prepare(jpeg).write(to: Self.url(name), options: .atomic)
+        photosArrived += 1
+    }
+
+    /// Copies everything before a phone is linked. The copies share their storage with the originals.
+    func backUp() throws {
+        guard data.company == nil, !unreadable, FileManager.default.fileExists(atPath: Self.file.path) else { return }
+        let copy = Self.backups.appending(path: "before-company-\(Job.now)")
+        try FileManager.default.createDirectory(at: copy, withIntermediateDirectories: true)
+        try FileManager.default.copyItem(at: Self.file, to: copy.appending(path: "jobs.json"))
+        if FileManager.default.fileExists(atPath: Self.photos.path) { try FileManager.default.copyItem(at: Self.photos, to: copy.appending(path: "photos")) }
     }
 
     func binding(_ id: String) -> Binding<Job> {
@@ -95,7 +127,7 @@ final class Store: ObservableObject {
     }
 
     func activate(_ id: String) {
-        if data.jobs.contains(where: { $0.state == .active && $0.id != id }) { activating = id } else { change { $0.setState(id, .active) } }
+        if !data.isCompany(id), data.jobs.contains(where: { $0.state == .active && $0.id != id && !data.isCompany($0.id) }) { activating = id } else { change { $0.setState(id, .active) } }
     }
 
     func restore(_ entry: String) {
@@ -116,6 +148,8 @@ final class Store: ObservableObject {
     func clearAll() {
         try? FileManager.default.removeItem(at: Self.photos)
         try? FileManager.default.removeItem(at: Self.file)
+        try? FileManager.default.removeItem(at: Self.backups)
+        Keychain.delete("phone-key")
         data = AppData()
         unreadable = false
         path = []
