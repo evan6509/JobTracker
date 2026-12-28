@@ -76,8 +76,9 @@ internal fun displayPhone(value: String): String {
     if (value.isEmpty() || value.length > 10 || !value.all(Char::isDigit)) return value
     return buildString {
         append(value.take(3))
-        if (value.length > 3) { append('-'); append(value.substring(3, minOf(6, value.length))) }
-        if (value.length > 6) { append('-'); append(value.substring(6)) }
+        if (value.length > 3) { append('-'); append(value.substring(3, if (value.length <= 7) value.length else 6)) }
+        // Seven digits are a local number, such as 555-0100.
+        if (value.length > 7) { append('-'); append(value.substring(6)) }
     }
 }
 

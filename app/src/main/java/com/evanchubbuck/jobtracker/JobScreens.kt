@@ -566,7 +566,7 @@ internal object PhoneVisualTransformation : VisualTransformation {
         val formatted = displayPhone(raw)
         if (formatted == raw) return TransformedText(text, OffsetMapping.Identity)
         val firstDash = raw.length > 3
-        val secondDash = raw.length > 6
+        val secondDash = raw.length > 7
         return TransformedText(AnnotatedString(formatted), object : OffsetMapping {
             override fun originalToTransformed(offset: Int): Int =
                 offset + (if (firstDash && offset >= 3) 1 else 0) + (if (secondDash && offset >= 6) 1 else 0)
