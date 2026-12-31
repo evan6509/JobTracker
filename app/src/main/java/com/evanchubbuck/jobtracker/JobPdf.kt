@@ -12,6 +12,8 @@ import android.text.Layout
 import android.text.StaticLayout
 import android.text.TextPaint
 import android.text.TextUtils
+import androidx.core.graphics.withClip
+import androidx.core.graphics.withTranslation
 import java.io.File
 import java.math.BigDecimal
 import java.math.RoundingMode
@@ -103,10 +105,7 @@ private class PdfPageWriter(private val jobName: String, private val reportName:
     }
 
     private fun drawLayout(canvas: Canvas, text: StaticLayout, x: Float, top: Float) {
-        canvas.save()
-        canvas.translate(x, top)
-        text.draw(canvas)
-        canvas.restore()
+        canvas.withTranslation(x, top) { text.draw(this) }
     }
 
     fun text(value: String, size: Float = 11f, bold: Boolean = false, color: Int = ink,
@@ -120,11 +119,9 @@ private class PdfPageWriter(private val jobName: String, private val reportName:
             var end = start + 1
             while (end < text.lineCount && y + text.getLineBottom(end) - text.getLineTop(start) <= BOTTOM) end++
             val height = (text.getLineBottom(end - 1) - text.getLineTop(start)).toFloat()
-            val canvas = page!!.canvas
-            canvas.save()
-            canvas.clipRect(x, y, x + width, y + height)
-            drawLayout(canvas, text, x, y - text.getLineTop(start))
-            canvas.restore()
+            page!!.canvas.withClip(x, y, x + width, y + height) {
+                drawLayout(this, text, x, y - text.getLineTop(start))
+            }
             y += height
             start = end
             if (start < text.lineCount) newPage()

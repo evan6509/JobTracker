@@ -1,3 +1,4 @@
 <resources>
     <string name="app_name">Job Tracker</string>
+    <string name="scanner_back">Back</string>
 </resources>

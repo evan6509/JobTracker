@@ -10,6 +10,7 @@ import android.net.Uri
 import android.os.Environment
 import androidx.core.content.ContextCompat
 import androidx.core.content.edit
+import androidx.core.net.toUri
 import org.json.JSONObject
 import java.io.FileNotFoundException
 import java.io.IOException
@@ -190,7 +191,7 @@ internal suspend fun fetchLatestRelease(): GitHubRelease = withContext(Dispatche
 }
 
 internal fun downloadRelease(context: Context, release: GitHubRelease): Long {
-    val request = DownloadManager.Request(Uri.parse(release.apkUrl))
+    val request = DownloadManager.Request(release.apkUrl.toUri())
         .setTitle("JobTracker ${release.tag}")
         .setDescription("JobTracker update")
         .setMimeType(APK_MIME_TYPE)

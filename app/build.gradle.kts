@@ -27,10 +27,12 @@ android {
             versionCode = 1
             versionName = "0.0.0"
             resValue("bool", "release_updates_enabled", "false")
+            resValue("bool", "preview_ui", "true")
         }
         create("published") {
             dimension = "distribution"
             resValue("bool", "release_updates_enabled", "true")
+            resValue("bool", "preview_ui", "false")
         }
     }
 
@@ -53,7 +55,7 @@ android {
 
 dependencies {
     implementation(project(":ukey2"))
-    testImplementation("org.robolectric:robolectric:4.16.1")
+    testImplementation(libs.robolectric)
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.compose.material3)
@@ -61,12 +63,13 @@ dependencies {
     implementation(libs.androidx.compose.ui.graphics)
     implementation(libs.androidx.compose.ui.tooling.preview)
     implementation(libs.androidx.core.ktx)
+    implementation(libs.androidx.exifinterface)
     implementation(libs.androidx.lifecycle.runtime.ktx)
-    implementation("com.google.zxing:core:3.5.3")
-    implementation("com.journeyapps:zxing-android-embedded:4.3.0")
-    implementation("androidx.camera:camera-camera2:1.6.2")
-    implementation("androidx.camera:camera-lifecycle:1.6.2")
-    implementation("androidx.camera:camera-view:1.6.2")
+    implementation(libs.zxing.core)
+    implementation(libs.zxing.embedded)
+    implementation(libs.androidx.camera.camera2)
+    implementation(libs.androidx.camera.lifecycle)
+    implementation(libs.androidx.camera.view)
     testImplementation(libs.junit)
     androidTestImplementation(platform(libs.androidx.compose.bom))
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)

@@ -36,6 +36,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
+import androidx.core.net.toUri
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import com.evanchubbuck.jobtracker.ui.theme.JobTrackerTheme
@@ -185,7 +186,7 @@ private fun PhotoCaptureScreen(activity: ComponentActivity, saving: Boolean, sav
                     Spacer(Modifier.height(12.dp))
                     val openSettings = permissionDenied && !activity.shouldShowRequestPermissionRationale(Manifest.permission.CAMERA)
                     Button(onClick = {
-                        if (openSettings) activity.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${activity.packageName}")))
+                        if (openSettings) activity.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, "package:${activity.packageName}".toUri()))
                         else { requestedPermission = true; permissionRequest.launch(Manifest.permission.CAMERA) }
                     }) { Text(if (openSettings) "Open settings" else "Allow camera") }
                 }

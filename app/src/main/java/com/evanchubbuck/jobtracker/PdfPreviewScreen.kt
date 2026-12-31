@@ -25,6 +25,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.IntSize
+import androidx.core.graphics.createBitmap
 import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -114,7 +115,7 @@ private fun renderPdfPage(file: File, pageIndex: Int): PdfPagePreview =
             renderer.openPage(pageIndex).use { page ->
                 val width = (page.width * 2).coerceAtMost(1600)
                 val height = (page.height.toFloat() * width / page.width).toInt()
-                val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+                val bitmap = createBitmap(width, height)
                 bitmap.eraseColor(Color.WHITE)
                 page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
                 PdfPagePreview(bitmap, renderer.pageCount)

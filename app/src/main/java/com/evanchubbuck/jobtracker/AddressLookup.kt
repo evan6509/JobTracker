@@ -3,6 +3,7 @@ package com.evanchubbuck.jobtracker
 import android.content.Context
 import android.net.Uri
 import android.telephony.TelephonyManager
+import androidx.core.net.toUri
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
@@ -413,7 +414,7 @@ internal class PhotonAddressLookup : AddressLookup {
 }
 
 internal fun photonSearchUri(query: String, near: AddressPoint?, countryCode: String, streetOnly: Boolean): Uri {
-    val uri = Uri.parse("https://photon.komoot.io/api/").buildUpon()
+    val uri = "https://photon.komoot.io/api/".toUri().buildUpon()
         .appendQueryParameter("q", query).appendQueryParameter("limit", "20")
         .appendQueryParameter("countrycode", countryCode)
         .appendQueryParameter("lang", Locale.getDefault().language)

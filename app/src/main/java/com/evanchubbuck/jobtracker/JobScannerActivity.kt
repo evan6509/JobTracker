@@ -42,7 +42,7 @@ class JobScannerActivity : CaptureActivity() {
         ViewCompat.requestApplyInsets(root)
         fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
         val back = Button(this).apply {
-            text = "Back"
+            setText(R.string.scanner_back)
             isAllCaps = false
             textSize = 16f
             typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
